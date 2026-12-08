@@ -6,12 +6,11 @@ Last updated: 2026-12-08 (M3 built and saved)
 
 **Current state:** M1, M2 and M3 are built. Collection, folder and request scripts run in a QuickJS sandbox with the `curlIO` API (environment, globals, collection variables, response, test, expect), with test results and a Postman-style console. Sidebar row actions are a context menu. Details are in the "M3" sections near the end.
 
-**Git:** branch `feat/m3-scripts` (not pushed, not merged to `master`). `47112c7` holds steps 1-3. Steps 4 and 5, global/collection variables in scripts and the context menu are in the working tree until committed.
+**Git:** branch `feat/m3-scripts` (not pushed, not merged to `master`). `47112c7` holds M3 steps 1-3, `3dc3ca1` the rest of M3 and the context menu.
 
 **Next tasks, in order:**
-1. Commit the work on `feat/m3-scripts`.
-2. Release build check: run one script in a built app. Dev mode applies no CSP, so the WASM allowance in `tauri.conf.json` is unverified.
-3. M4, the runner (`docs/PLAN.md`).
+1. Release build check: run one script in a built app. Dev mode applies no CSP, so the WASM allowance in `tauri.conf.json` is unverified.
+2. M4, the runner (`docs/PLAN.md`).
 
 **Not tried in the app:** a failing folder script, the Export menu item, a failed request and header masking in the console, a real Postman export through the Import dialog, each context menu action.
 
