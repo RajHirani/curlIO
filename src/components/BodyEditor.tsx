@@ -1,6 +1,11 @@
+import { faAlignLeft, faPlus, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { Icon } from "./Icon";
 import { open } from "@tauri-apps/plugin-dialog";
 import { RAW_CONTENT_TYPES, type Body, type BodyType, type FormField, type RawLang } from "../types";
 import { KeyValueEditor, newRow } from "./KeyValueEditor";
+import { CodeEditor } from "./CodeEditor";
+import { formatJson, isJson } from "../json";
+import type { VarMap } from "../variables";
 
 const TYPES: { id: BodyType; label: string }[] = [
   { id: "none", label: "none" },
@@ -20,9 +25,11 @@ async function pickFile(): Promise<string | null> {
 interface Props {
   body: Body;
   onChange: (body: Body) => void;
+  /** Variables available to this request, for suggestions and highlighting. */
+  vars: VarMap;
 }
 
-export function BodyEditor({ body, onChange }: Props) {
+export function BodyEditor({ body, onChange, vars }: Props) {
   const set = (patch: Partial<Body>) => onChange({ ...body, ...patch });
   const updateField = (id: number, patch: Partial<FormField>) =>
     set({ formdata: body.formdata.map((f) => (f.id === id ? { ...f, ...patch } : f)) });
@@ -47,6 +54,18 @@ export function BodyEditor({ body, onChange }: Props) {
           </label>
         ))}
         {body.type === "raw" && (
+          <>
+          {body.rawLang === "json" && (
+            <button
+              className="secondary small-text format-btn"
+              disabled={!isJson(body.raw)}
+              title="Format JSON"
+              onClick={() => set({ raw: formatJson(body.raw) })}
+            >
+              <Icon icon={faAlignLeft} />
+              Format
+            </button>
+          )}
           <select
             className="chip lang"
             value={body.rawLang}
@@ -60,6 +79,7 @@ export function BodyEditor({ body, onChange }: Props) {
             <option value="html">HTML</option>
             <option value="javascript">JavaScript</option>
           </select>
+          </>
         )}
       </div>
 
@@ -70,12 +90,12 @@ export function BodyEditor({ body, onChange }: Props) {
       )}
 
       {body.type === "raw" && (
-        <textarea
-          className="code"
-          placeholder={'{\n  "name": "Rex"\n}'}
-          spellCheck={false}
+        <CodeEditor
           value={body.raw}
-          onChange={(e) => set({ raw: e.target.value })}
+          lang={body.rawLang}
+          vars={vars}
+          placeholder={'{\n  "name": "Rex"\n}'}
+          onChange={(raw) => set({ raw })}
         />
       )}
 
@@ -126,7 +146,7 @@ export function BodyEditor({ body, onChange }: Props) {
                 aria-label="Remove field"
                 onClick={() => set({ formdata: body.formdata.filter((x) => x.id !== f.id) })}
               >
-                ✕
+                <Icon icon={faXmark} />
               </button>
             </div>
           ))}
@@ -135,7 +155,7 @@ export function BodyEditor({ body, onChange }: Props) {
               className="secondary small-text"
               onClick={() => set({ formdata: [...body.formdata, { ...newRow(), kind: "text", path: "" }] })}
             >
-              ＋ Add field
+              <Icon icon={faPlus} /> Add field
             </button>
           </div>
         </div>
@@ -152,7 +172,7 @@ export function BodyEditor({ body, onChange }: Props) {
           {body.binaryPath ? (
             <>
               <span className="mono-path" title={body.binaryPath}>{body.binaryPath}</span>
-              <button className="icon-btn" aria-label="Clear file" onClick={() => set({ binaryPath: "" })}>✕</button>
+              <button className="icon-btn" aria-label="Clear file" onClick={() => set({ binaryPath: "" })}><Icon icon={faXmark} /></button>
             </>
           ) : (
             <span className="muted">The file is sent as the raw request body.</span>

@@ -1,3 +1,5 @@
+import { faFileImport, faMoon, faPaperPlane, faPlay, faSliders, faSun } from "@fortawesome/free-solid-svg-icons";
+import { Icon } from "./Icon";
 import logo from "../../docs/logo.svg";
 
 interface Props {
@@ -21,13 +23,15 @@ export function TopBar({ theme, onToggleTheme, environments, activeEnv, onSelect
       </div>
       <nav className="topnav">
         <button className={view === "requests" ? "active" : ""} onClick={() => onChangeView("requests")}>
+          <Icon icon={faPaperPlane} />
           Requests
         </button>
         <button className={view === "environments" ? "active" : ""} onClick={() => onChangeView("environments")}>
+          <Icon icon={faSliders} />
           Environments
         </button>
-        <button>Runner</button>
-        <button onClick={onImport}>Import</button>
+        <button><Icon icon={faPlay} />Runner</button>
+        <button onClick={onImport}><Icon icon={faFileImport} />Import</button>
       </nav>
       <div className="topbar-right">
         <select
@@ -44,7 +48,7 @@ export function TopBar({ theme, onToggleTheme, environments, activeEnv, onSelect
           ))}
         </select>
         <button className="icon-btn" onClick={onToggleTheme} title="Toggle theme" aria-label="Toggle theme">
-          {theme === "dark" ? "☀" : "☾"}
+          <Icon icon={theme === "dark" ? faSun : faMoon} />
         </button>
       </div>
     </header>

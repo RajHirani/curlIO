@@ -1,3 +1,5 @@
+import { faCheck, faCopy, faFloppyDisk, faPaperPlane, faPlus, faSpinner, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { Icon } from "./components/Icon";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AuthEditor } from "./components/AuthEditor";
@@ -242,7 +244,6 @@ export default function App() {
     );
 
   const newTab = () => {
-    if (active && isPristine(active)) return; // already looking at a blank request
     const tab = makeTab();
     setTabs((ts) => [...ts, tab]);
     setActiveId(tab.id);
@@ -539,6 +540,31 @@ export default function App() {
     }
   };
 
+  // ---- Variables -----------------------------------------------------------
+
+  /** Reads the variables a request in this collection would be sent with. */
+  const loadVars = async (collection: string | undefined): Promise<VarMap> => {
+    const [g, c, e] = await Promise.all([
+      envApi.read("global"),
+      collection ? envApi.read("collection", collection) : null,
+      activeEnv ? envApi.read("environment", activeEnv) : null,
+    ]);
+    return mergeVars(g, c, e);
+  };
+
+  // For editor suggestions. `view` is a dependency so edits made in Environments are picked up.
+  const [editorVars, setEditorVars] = useState<VarMap>({});
+  const activeCollection = active?.path?.split("/")[0];
+  useEffect(() => {
+    let stale = false;
+    loadVars(activeCollection)
+      .then((v) => !stale && setEditorVars(v))
+      .catch((e) => !stale && setStorageError(errText(e)));
+    return () => {
+      stale = true;
+    };
+  }, [activeCollection, activeEnv, view]);
+
   // ---- Sending -------------------------------------------------------------
 
   const send = async () => {
@@ -550,13 +576,7 @@ export default function App() {
     let d = draft;
     let vars: VarMap = {};
     try {
-      const collection = active.path?.split("/")[0];
-      const [g, c, e] = await Promise.all([
-        envApi.read("global"),
-        collection ? envApi.read("collection", collection) : null,
-        activeEnv ? envApi.read("environment", activeEnv) : null,
-      ]);
-      vars = mergeVars(g, c, e);
+      vars = await loadVars(active.path?.split("/")[0]);
     } catch (e) {
       patchTab(id, { loading: false, response: null, error: `Cannot load variables: ${errText(e)}` });
       return;
@@ -706,12 +726,12 @@ export default function App() {
                     closeTab(t.id);
                   }}
                 >
-                  ✕
+                  <Icon icon={faXmark} />
                 </button>
               </div>
             ))}
             <button className="icon-btn" title="New request" aria-label="New request" onClick={newTab}>
-              ＋
+              <Icon icon={faPlus} />
             </button>
           </div>
 
@@ -738,12 +758,15 @@ export default function App() {
                   onKeyDown={(e) => e.key === "Enter" && send()}
                 />
                 <button className="primary" onClick={send} disabled={active.loading}>
+                  <Icon icon={active.loading ? faSpinner : faPaperPlane} className={active.loading ? "spin" : undefined} />
                   {active.loading ? "Sending…" : "Send"}
                 </button>
                 <button className="secondary" onClick={copyCurl} title="Copy as cURL (secret values are left out)">
+                  <Icon icon={copied ? faCheck : faCopy} />
                   {copied ? "Copied" : "cURL"}
                 </button>
                 <button className="secondary" onClick={save} title="Save (Ctrl+S)" disabled={!isDirty(active) && !!active.path}>
+                  <Icon icon={faFloppyDisk} />
                   Save
                 </button>
               </div>
@@ -782,7 +805,7 @@ export default function App() {
                     )}
                   </>
                 )}
-                {sub === "body" && <BodyEditor body={draft.body} onChange={(b) => set("body", b)} />}
+                {sub === "body" && <BodyEditor key={active.id} vars={editorVars} body={draft.body} onChange={(b) => set("body", b)} />}
                 {(sub === "pre" || sub === "tests") && (
                   <div className="empty">
                     <strong>{sub === "pre" ? "Pre-request script" : "Post-response tests"}</strong>
@@ -791,7 +814,7 @@ export default function App() {
                 )}
               </section>
 
-              <ResponseViewer response={active.response} error={active.error} loading={active.loading} />
+              <ResponseViewer key={active.id} response={active.response} error={active.error} loading={active.loading} />
             </>
           ) : (
             <EmptyState

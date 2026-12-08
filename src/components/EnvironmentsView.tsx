@@ -1,3 +1,5 @@
+import { faDownload, faFloppyDisk, faPen, faPlus, faTrash, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { Icon } from "./Icon";
 import { useEffect, useState } from "react";
 import { envApi, newVariable, type VarScope, type Variable } from "../environments";
 import { exportEnvironmentFile } from "../exportCollection";
@@ -105,11 +107,11 @@ export function EnvironmentsView({ environments, collections, activeEnv, visible
         <div className="env-group">
           Environments
           <button className="icon-btn small-btn" title="New environment" aria-label="New environment" onClick={() => setPopup("new")}>
-            +
+            <Icon icon={faPlus} />
           </button>
         </div>
         {environments.map((n) => item({ scope: "environment", name: n }, n))}
-        {environments.length === 0 && <p className="muted env-empty">No environments yet. Use + to add one.</p>}
+        {environments.length === 0 && <p className="muted env-empty">No environments yet. Use the plus button to add one.</p>}
         {collections.length > 0 && <div className="env-group">Collections</div>}
         {collections.map((n) => item({ scope: "collection", name: n }, n))}
       </aside>
@@ -123,13 +125,13 @@ export function EnvironmentsView({ environments, collections, activeEnv, visible
           <div className="env-actions">
             {target.scope === "environment" && (
               <>
-                <button className="secondary" onClick={exportEnv} title="Export the saved version to a JSON file">Export</button>
-                <button className="secondary" onClick={() => setPopup("rename")}>Rename</button>
-                <button className="secondary" onClick={() => setPopup("delete")}>Delete</button>
+                <button className="secondary" onClick={exportEnv} title="Export the saved version to a JSON file"><Icon icon={faDownload} />Export</button>
+                <button className="secondary" onClick={() => setPopup("rename")}><Icon icon={faPen} />Rename</button>
+                <button className="secondary" onClick={() => setPopup("delete")}><Icon icon={faTrash} />Delete</button>
               </>
             )}
             {dirty && <span className="muted">Unsaved changes</span>}
-            <button className="primary" onClick={save} disabled={!dirty}>Save</button>
+            <button className="primary" onClick={save} disabled={!dirty}><Icon icon={faFloppyDisk} />Save</button>
           </div>
         </header>
 
@@ -152,7 +154,7 @@ export function EnvironmentsView({ environments, collections, activeEnv, visible
                 onChange={(e) => edit(v, { value: e.target.value })}
               />
               <button className="icon-btn" aria-label="Remove variable" onClick={() => touch(vars.filter((x) => x.id !== v.id))}>
-                ✕
+                <Icon icon={faXmark} />
               </button>
             </div>
           ))}

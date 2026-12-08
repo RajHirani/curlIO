@@ -72,7 +72,7 @@ Not tested / open:
 ## M1 UX polish (2026-11-18, verified in the running app)
 
 - All tabs can be closed. With no tab open the main area shows an empty state (`EmptyState.tsx`): request/response illustration around the logo, New request / New collection buttons, up to 4 recent requests, shortcut hints. `App.tsx` treats `active` as nullable and `NO_DRAFT` stands in while no tab is open
-- A blank, never-edited "Untitled request" tab is reused (not duplicated) when opening from History or a collection, and `+` / Ctrl+N does nothing if one is already showing
+- A blank, never-edited "Untitled request" tab is reused (not duplicated) when opening from History or a collection. `+` / Ctrl+N always opens another tab, even if a blank one is showing
 - New shortcuts: Ctrl+N new request, Ctrl+W close tab (asks first if unsaved), Ctrl+Enter send (Ctrl+S already existed)
 - Editor pane is `42vh` (min 180px) instead of a fixed 240px; OAuth form uses two columns
 - History rows had no left padding; fixed
@@ -159,3 +159,16 @@ Found, not fixed:
 - The project is not a git repo yet. Consider `git init` before the next big change.
 - Dependencies so far are minimal: `tauri`, `serde`, `serde_json` and `reqwest` on the Rust side; `react`, `react-dom` and `@tauri-apps/api` on the JS side. M2 added none.
 - In this shell `cargo` is not on PATH; call `$env:USERPROFILE\.cargo\bin\cargo.exe`. Large multi-line Python/heredoc commands in Bash can fail to parse; write files with the Write tool.
+
+## Code editor (2026-12-08)
+
+- CodeMirror 6 for the raw request body and the response (`components/CodeEditor.tsx`, `json.ts`): highlighting, folding, search (Ctrl+F), JSON error marks, Format button, `{{variable}}` suggestions and unset-variable highlighting
+- `tauri.conf.json` stops Tauri rewriting `style-src`, so CodeMirror styles work in release builds (not yet verified in a release build)
+- Verified: `npm run build` passes, formatter spot-checked. Not yet exercised in the running app
+- Use this editor for the M3 script tabs
+- Tested in the running app (MCP bridge): highlighting, chevron folding, Collapse all, search bar, JSON error mark, Format, unset-variable mark, light and dark. Not tested: `{{` suggestion list, Expand all
+
+## Icons (2026-12-08)
+
+- Font Awesome Free solid icons (CC BY 4.0) via `@fortawesome/free-solid-svg-icons`, drawn by `components/Icon.tsx`; no web font or CDN. Use these for any new icon
+- Checked in the running app: top bar, sidebar, request bar, response toolbar, fold gutter, Environments

@@ -1,3 +1,5 @@
+import { faFolderPlus, faPlus } from "@fortawesome/free-solid-svg-icons";
+import { Icon } from "./Icon";
 import logo from "../../docs/logo.svg";
 import type { HistoryEntry } from "../storage";
 import { MethodBadge } from "./Sidebar";
@@ -38,9 +40,11 @@ export function EmptyState({ recent, onNewRequest, onNewCollection, onOpenHistor
       <p className="muted">No tabs open. Start a request or pick one from the sidebar.</p>
       <div className="welcome-actions">
         <button className="primary" onClick={onNewRequest}>
+          <Icon icon={faPlus} />
           New request
         </button>
         <button className="secondary" onClick={onNewCollection}>
+          <Icon icon={faFolderPlus} />
           New collection
         </button>
       </div>

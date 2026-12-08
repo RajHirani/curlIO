@@ -1,14 +1,21 @@
-import { useState } from "react";
-import type { SendResponse } from "../types";
+import { faAnglesDown, faAnglesUp } from "@fortawesome/free-solid-svg-icons";
+import { Icon } from "./Icon";
+import { useMemo, useRef, useState } from "react";
+import { foldAll, unfoldAll } from "@codemirror/language";
+import type { EditorView } from "@codemirror/view";
+import { formatJson, isJson } from "../json";
+import type { RawLang, SendResponse } from "../types";
+import { CodeEditor } from "./CodeEditor";
 
 type Tab = "pretty" | "raw" | "headers";
 
-function pretty(body: string): string {
-  try {
-    return JSON.stringify(JSON.parse(body), null, 2);
-  } catch {
-    return body;
-  }
+function detectLang(r: SendResponse): RawLang {
+  const type = r.headers.find(([k]) => k.toLowerCase() === "content-type")?.[1].toLowerCase() ?? "";
+  if (type.includes("json") || (/^\s*[{[]/.test(r.body) && isJson(r.body))) return "json";
+  if (type.includes("html")) return "html";
+  if (type.includes("xml")) return "xml";
+  if (type.includes("javascript")) return "javascript";
+  return "text";
 }
 
 const formatSize = (n: number) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`);
@@ -30,6 +37,13 @@ const TABS: { id: Tab; label: string }[] = [
 
 export function ResponseViewer({ response, error, loading }: Props) {
   const [tab, setTab] = useState<Tab>("pretty");
+  const editor = useRef<EditorView | null>(null);
+  const lang = useMemo(() => (response ? detectLang(response) : "text"), [response]);
+  const pretty = useMemo(
+    () => (response && lang === "json" ? formatJson(response.body) : (response?.body ?? "")),
+    [response, lang],
+  );
+  const showCode = !!response && !loading && !error && tab !== "headers";
 
   return (
     <section className="response">
@@ -49,11 +63,21 @@ export function ResponseViewer({ response, error, loading }: Props) {
             </span>
             <span>{response.time_ms} ms</span>
             <span>{formatSize(response.size_bytes)}</span>
+            {showCode && tab === "pretty" && lang !== "text" && (
+              <>
+                <button className="link-btn" onClick={() => editor.current && foldAll(editor.current)}>
+                  <Icon icon={faAnglesUp} /> Collapse all
+                </button>
+                <button className="link-btn" onClick={() => editor.current && unfoldAll(editor.current)}>
+                  <Icon icon={faAnglesDown} /> Expand all
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
 
-      <div className="response-body">
+      <div className={`response-body${showCode ? " code" : ""}`}>
         {loading ? (
           <div className="empty">Sending…</div>
         ) : error ? (
@@ -75,7 +99,13 @@ export function ResponseViewer({ response, error, loading }: Props) {
             </tbody>
           </table>
         ) : (
-          <pre>{tab === "pretty" ? pretty(response.body) : response.body}</pre>
+          <CodeEditor
+            key={tab}
+            viewRef={editor}
+            value={tab === "pretty" ? pretty : response.body}
+            lang={tab === "pretty" ? lang : "text"}
+            wrap={tab === "raw"}
+          />
         )}
       </div>
     </section>

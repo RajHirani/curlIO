@@ -1,3 +1,5 @@
+import { faCheck, faUpload } from "@fortawesome/free-solid-svg-icons";
+import { Icon } from "./Icon";
 import { useEffect, useRef, useState } from "react";
 import { Shell } from "./Dialog";
 import { detectImportKind, IMPORT_KIND_LABEL } from "../importCollection";
@@ -86,7 +88,7 @@ export function ImportDialog({ pickFile, onSubmit, onClose }: Props) {
           </div>
         ) : (
           <button type="button" className="dropzone" onClick={choose}>
-            <span className="dz-icon" aria-hidden>⤒</span>
+            <span className="dz-icon" aria-hidden><Icon icon={faUpload} /></span>
             <strong>Choose a file</strong>
             <span className="muted small">Collection or environment, Curlio or Postman (.json)</span>
           </button>
@@ -108,7 +110,8 @@ export function ImportDialog({ pickFile, onSubmit, onClose }: Props) {
 
       {content.trim() && (
         <div className={`detect ${kind ? "ok" : "unknown"}`}>
-          {kind ? `✓ Detected: ${IMPORT_KIND_LABEL[kind]}` : "Format not recognised. Supported: Curlio or Postman (v2.1) collection or environment, cURL command."}
+          {kind && <Icon icon={faCheck} />}
+          {kind ? ` Detected: ${IMPORT_KIND_LABEL[kind]}` : "Format not recognised. Supported: Curlio or Postman (v2.1) collection or environment, cURL command."}
         </div>
       )}
     </Shell>

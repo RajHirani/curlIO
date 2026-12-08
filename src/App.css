@@ -138,7 +138,48 @@ button.secondary:hover { background: var(--hover); }
 .body-types label.disabled { color: var(--text-muted); opacity: 0.6; }
 .body-types input { accent-color: var(--primary); }
 .chip { margin-left: auto; font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padding: 2px 8px; color: var(--text-muted); }
-textarea.code { width: 100%; height: calc(100% - 32px); min-height: 100px; font-family: var(--mono); font-size: 13px; resize: none; }
+.editor .code-editor { height: calc(100% - 32px); min-height: 100px; border: 1px solid var(--border); border-radius: 4px; }
+.format-btn { margin-left: auto; }
+.format-btn + select.chip.lang { margin-left: 0; }
+
+/* Code editor (CodeMirror) */
+:root { --syn-key: #0d47a1; --syn-string: #2e7d32; --syn-number: #b45309; --syn-keyword: #7b1fa2; }
+:root[data-theme="dark"] { --syn-key: #90caf9; --syn-string: #a5d6a7; --syn-number: #ffcc80; --syn-keyword: #ce93d8; }
+/* isolation keeps CodeMirror's own z-indexes inside the editor, below dialogs. */
+.code-editor { isolation: isolate; overflow: hidden; background: var(--surface); }
+.code-editor .cm-editor { height: 100%; color: var(--text); }
+.code-editor .cm-editor.cm-focused { outline: none; }
+.code-editor .cm-scroller { font-family: var(--mono); font-size: 13px; line-height: 1.5; }
+.code-editor .cm-content { caret-color: var(--text); }
+.code-editor .cm-cursor { border-left-color: var(--text); }
+.code-editor .cm-gutters { background: var(--surface-variant); color: var(--text-muted); border-right: 1px solid var(--border); }
+.code-editor .cm-activeLine { background: var(--hover); }
+.code-editor .cm-editor .cm-selectionBackground, .code-editor .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: rgba(66, 165, 245, 0.3); }
+.code-editor .cm-foldPlaceholder { background: var(--selected); border: none; color: var(--primary); }
+.code-editor .cm-panels, .code-editor .cm-tooltip { background: var(--surface-variant); color: var(--text); border-color: var(--border); }
+
+/* Fold chevrons */
+.code-editor .cm-foldGutter .cm-gutterElement { display: flex; align-items: center; justify-content: center; width: 18px; padding: 0; cursor: pointer; }
+.cm-chevron { display: block; width: 10px; height: 10px; }
+.code-editor .cm-foldGutter .cm-gutterElement:hover { color: var(--primary); background: var(--selected); }
+
+/* Search bar */
+.code-editor .cm-panels-top { border-bottom: 1px solid var(--border); }
+.code-editor .cm-panel.cm-search { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 44px 8px 12px; font-family: var(--font); font-size: 12px; }
+.code-editor .cm-panel.cm-search br { flex-basis: 100%; content: ""; }
+.code-editor .cm-panel.cm-search .cm-textfield { width: 220px; height: 28px; margin: 0; padding: 0 8px; font-size: 12px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 4px; }
+.code-editor .cm-panel.cm-search .cm-textfield:focus { border-color: var(--primary); }
+.code-editor .cm-panel.cm-search .cm-button { height: 28px; margin: 0; padding: 0 12px; font-size: 12px; text-transform: capitalize; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 4px; }
+.code-editor .cm-panel.cm-search .cm-button:hover { background: var(--hover); }
+.code-editor .cm-panel.cm-search label { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 0 6px; font-size: 12px; color: var(--text-muted); text-transform: capitalize; }
+.code-editor .cm-panel.cm-search input[type="checkbox"] { margin: 0; accent-color: var(--primary); }
+.code-editor .cm-panel.cm-search [name="close"] { position: absolute; top: 10px; right: 12px; width: 24px; height: 24px; padding: 0; font-size: 18px; color: var(--text-muted); border-radius: 4px; cursor: pointer; }
+.code-editor .cm-panel.cm-search [name="close"]:hover { background: var(--hover); color: var(--text); }
+.code-editor .cm-searchMatch { background: rgba(255, 179, 0, 0.3); }
+.code-editor .cm-searchMatch-selected { background: rgba(255, 179, 0, 0.7); }
+.code-editor .cm-tooltip-autocomplete ul li[aria-selected] { background: var(--primary); color: var(--on-primary); }
+.cm-var, .cm-var * { color: var(--accent); font-weight: 700; }
+.cm-var-missing, .cm-var-missing * { color: var(--error); text-decoration: underline dotted; }
 
 /* Response */
 .response { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -150,6 +191,8 @@ textarea.code { width: 100%; height: calc(100% - 32px); min-height: 100px; font-
 .s-4xx { background: var(--warning); } .s-5xx { background: var(--error); }
 .response-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; background: var(--surface); }
 .response-body pre { margin: 0; font-family: var(--mono); font-size: 13px; line-height: 1.5; }
+.response-body.code { padding: 0; overflow: hidden; }
+.response-body .code-editor { height: 100%; }
 .error-text { color: var(--error); white-space: pre-wrap; }
 .headers-table { border-collapse: collapse; font-size: 12px; width: 100%; }
 .headers-table th { text-align: left; font-weight: 500; color: var(--text-muted); padding: 6px 24px 6px 0; vertical-align: top; white-space: nowrap; }
@@ -271,3 +314,14 @@ kbd { font-family: var(--mono); font-size: 11px; background: var(--surface-varia
 .env-vars { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .env-vars .kv-head, .env-vars .kv-row { grid-template-columns: 32px 1fr 1.5fr 32px; }
 .env-note { font-size: 12px; margin: 0; }
+
+/* Font Awesome icons */
+.icon { width: 1em; height: 1em; flex: none; vertical-align: -0.125em; overflow: visible; }
+.topnav button, .sidebar-tabs button, button.primary, button.secondary, button.danger, .link-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.row-actions .icon { font-size: 11px; }
+.chev.icon { width: 10px; font-size: 10px; }
+.folder-icon { width: 14px; color: var(--text-muted); }
+.dz-icon .icon { font-size: 18px; }
+.spin { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.tree-row:hover .row-actions, .tree-row:focus-within .row-actions { flex: none; }

@@ -1,4 +1,6 @@
-import { useState, type KeyboardEvent, type MouseEvent } from "react";
+import { faChevronRight, faClockRotateLeft, faDownload, faFolder, faFolderOpen, faFolderPlus, faLayerGroup, faPen, faPlus, faTrash, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { Icon } from "./Icon";
+import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { HistoryEntry, TreeNode } from "../storage";
 
 export function MethodBadge({ method }: { method: string }) {
@@ -23,7 +25,7 @@ function filterTree(nodes: TreeNode[], q: string): TreeNode[] {
   });
 }
 
-function IconButton({ title, onClick, children }: { title: string; onClick: () => void; children: string }) {
+function IconButton({ title, onClick, children }: { title: string; onClick: () => void; children: ReactNode }) {
   return (
     <button
       className="icon-btn small-btn"
@@ -75,8 +77,8 @@ function Node({
         <MethodBadge method={node.method ?? "GET"} />
         <span className="tree-name">{node.name}</span>
         <span className="row-actions">
-          <IconButton title="Rename" onClick={() => actions.onRename(node)}>✎</IconButton>
-          <IconButton title="Delete" onClick={() => actions.onDelete(node)}>🗑</IconButton>
+          <IconButton title="Rename" onClick={() => actions.onRename(node)}><Icon icon={faPen} /></IconButton>
+          <IconButton title="Delete" onClick={() => actions.onDelete(node)}><Icon icon={faTrash} /></IconButton>
         </span>
       </div>
     );
@@ -87,14 +89,15 @@ function Node({
   return (
     <>
       <div className="tree-row folder" style={pad} role="button" tabIndex={0} onClick={toggle} onKeyDown={press(toggle)}>
-        <span className={`chev${isOpen ? " open" : ""}`}>›</span>
+        <Icon icon={faChevronRight} className={`chev${isOpen ? " open" : ""}`} />
+        <Icon icon={isOpen ? faFolderOpen : faFolder} className="folder-icon" />
         <span className="tree-name">{node.name}</span>
         <span className="row-actions">
-          <IconButton title="New request" onClick={() => actions.onNewRequest(node.path)}>＋</IconButton>
-          <IconButton title="New folder" onClick={() => actions.onNewFolder(node.path)}>▤</IconButton>
-          <IconButton title="Export collection to a JSON file" onClick={() => actions.onExport(node)}>⤓</IconButton>
-          <IconButton title="Rename" onClick={() => actions.onRename(node)}>✎</IconButton>
-          <IconButton title="Delete" onClick={() => actions.onDelete(node)}>🗑</IconButton>
+          <IconButton title="New request" onClick={() => actions.onNewRequest(node.path)}><Icon icon={faPlus} /></IconButton>
+          <IconButton title="New folder" onClick={() => actions.onNewFolder(node.path)}><Icon icon={faFolderPlus} /></IconButton>
+          <IconButton title="Export collection to a JSON file" onClick={() => actions.onExport(node)}><Icon icon={faDownload} /></IconButton>
+          <IconButton title="Rename" onClick={() => actions.onRename(node)}><Icon icon={faPen} /></IconButton>
+          <IconButton title="Delete" onClick={() => actions.onDelete(node)}><Icon icon={faTrash} /></IconButton>
         </span>
       </div>
       {isOpen &&
@@ -150,6 +153,7 @@ export function Sidebar({
       <div className="sidebar-tabs">
         {(["collections", "history"] as const).map((v) => (
           <button key={v} className={v === view ? "active" : ""} onClick={() => setView(v)}>
+            <Icon icon={v === "history" ? faClockRotateLeft : faLayerGroup} />
             {v}
           </button>
         ))}
@@ -164,7 +168,7 @@ export function Sidebar({
               onChange={(e) => setFilter(e.target.value)}
             />
             <button className="icon-btn" title="New collection" aria-label="New collection" onClick={onNewCollection}>
-              ＋
+              <Icon icon={faPlus} />
             </button>
           </div>
           <div className="tree">
@@ -174,7 +178,7 @@ export function Sidebar({
             {tree.length === 0 && (
               <div className="empty">
                 <strong>No collections yet</strong>
-                <span>Create one with ＋, or save a request.</span>
+                <span>Create one with the plus button, or save a request.</span>
               </div>
             )}
             {tree.length > 0 && nodes.length === 0 && <div className="empty">No matches</div>}
@@ -188,6 +192,7 @@ export function Sidebar({
           <div className="sidebar-tools">
             <span className="muted small grow">{history.length} recent</span>
             <button className="secondary small-text" onClick={onClearHistory} disabled={history.length === 0}>
+              <Icon icon={faTrash} />
               Clear
             </button>
           </div>
@@ -207,7 +212,7 @@ export function Sidebar({
                 <span className={`status-dot ${statusClass(h.status)}`}>{h.status ?? "ERR"}</span>
                 <span className="muted small hist-time">{ago(h.at)}</span>
                 <span className="row-actions">
-                  <IconButton title="Remove from history" onClick={() => onDeleteHistory(h.id)}>✕</IconButton>
+                  <IconButton title="Remove from history" onClick={() => onDeleteHistory(h.id)}><Icon icon={faXmark} /></IconButton>
                 </span>
               </div>
             ))}

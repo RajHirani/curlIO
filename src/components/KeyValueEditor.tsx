@@ -1,3 +1,5 @@
+import { faXmark } from "@fortawesome/free-solid-svg-icons";
+import { Icon } from "./Icon";
 import type { KV } from "../types";
 
 let nextId = 1;
@@ -55,7 +57,7 @@ export function KeyValueEditor({ rows, onChange }: Props) {
             aria-label="Remove row"
             onClick={() => onChange(rows.filter((x) => x.id !== r.id))}
           >
-            ✕
+            <Icon icon={faXmark} />
           </button>
         </div>
       ))}
