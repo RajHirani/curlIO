@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "figma-mcp-rust": {
+      "type": "stdio",
+      "command": "cmd",
+      "args": [
+        "/c",
+        "npx",
+        "-y",
+        "@alvinindra/figma-mcp-rust@latest"
+      ],
+      "env": {}
+    },
+    "tauri": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "node_modules/@hypothesi/tauri-mcp-server/dist/index.js"
+      ],
+      "env": {}
+    }
+  }
+}

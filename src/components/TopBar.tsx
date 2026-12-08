@@ -1,0 +1,52 @@
+import logo from "../../docs/logo.svg";
+
+interface Props {
+  theme: "light" | "dark";
+  onToggleTheme: () => void;
+  environments: string[];
+  /** Selected environment name, "" for none. */
+  activeEnv: string;
+  onSelectEnv: (name: string) => void;
+  view: "requests" | "environments";
+  onChangeView: (v: "requests" | "environments") => void;
+  onImport: () => void;
+}
+
+export function TopBar({ theme, onToggleTheme, environments, activeEnv, onSelectEnv, view, onChangeView, onImport }: Props) {
+  return (
+    <header className="topbar">
+      <div className="brand">
+        <img src={logo} width={22} height={22} alt="" />
+        <span>Curlio</span>
+      </div>
+      <nav className="topnav">
+        <button className={view === "requests" ? "active" : ""} onClick={() => onChangeView("requests")}>
+          Requests
+        </button>
+        <button className={view === "environments" ? "active" : ""} onClick={() => onChangeView("environments")}>
+          Environments
+        </button>
+        <button>Runner</button>
+        <button onClick={onImport}>Import</button>
+      </nav>
+      <div className="topbar-right">
+        <select
+          className="env-switch"
+          value={activeEnv}
+          onChange={(e) => onSelectEnv(e.target.value)}
+          aria-label="Environment"
+        >
+          <option value="">No environment</option>
+          {environments.map((e) => (
+            <option key={e} value={e}>
+              {e}
+            </option>
+          ))}
+        </select>
+        <button className="icon-btn" onClick={onToggleTheme} title="Toggle theme" aria-label="Toggle theme">
+          {theme === "dark" ? "☀" : "☾"}
+        </button>
+      </div>
+    </header>
+  );
+}

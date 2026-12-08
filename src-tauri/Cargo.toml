@@ -1,0 +1,32 @@
+[package]
+name = "curlio"
+version = "0.1.0"
+description = "Lightweight offline API client"
+edition = "2021"
+
+[lib]
+name = "curlio_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+# Dev-only test bridge so an AI agent can drive the webview. Never enabled by default or in releases.
+mcp-bridge = ["dep:tauri-plugin-mcp-bridge"]
+
+[dependencies]
+tauri-plugin-mcp-bridge = { version = "0.13.2", optional = true }
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "multipart"] }
+tauri-plugin-dialog = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
