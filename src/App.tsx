@@ -15,10 +15,16 @@ import { ResponseViewer } from "./components/ResponseViewer";
 import { MethodBadge, Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { buildRequest } from "./buildRequest";
+import { requestLog } from "./requestLog";
 import { EnvironmentsView } from "./components/EnvironmentsView";
 import { envApi } from "./environments";
 import { mergeVars, resolveDraft, unresolved, type VarMap } from "./variables";
 import { BodyEditor } from "./components/BodyEditor";
+import { ScriptEditor } from "./components/ScriptEditor";
+import { ConsolePanel, type ConsoleEntry } from "./components/ConsolePanel";
+import { applyChanges } from "./scripting/applyChanges";
+import { runScript } from "./scripting/runScript";
+import type { LogEntry, ScriptResponse, TestResult } from "./scripting/sandbox";
 import { EmptyState } from "./components/EmptyState";
 import { fetchOAuthToken, oauthProblem, tokenExpired } from "./oauth";
 import { paramsFromUrl, urlFromParams } from "./urlParams";
@@ -63,6 +69,9 @@ interface ReqTab {
   response: SendResponse | null;
   error: string | null;
   loading: boolean;
+  /** A post-response script that failed; the response is still shown. */
+  scriptError: string | null;
+  tests: TestResult[];
 }
 
 let nextTabId = 1;
@@ -74,6 +83,8 @@ const makeTab = (draft: RequestDraft = emptyDraft(), path: string | null = null)
   response: null,
   error: null,
   loading: false,
+  scriptError: null,
+  tests: [],
 });
 
 const isDirty = (t: ReqTab) => snapshot(t.draft) !== t.saved;
@@ -84,6 +95,8 @@ const NO_DRAFT: RequestDraft = emptyDraft();
 const tabTitle = (t: ReqTab) => (t.path ? displayName(t.path) : t.draft.url.trim() || "Untitled request");
 const filled = (rows: RequestDraft["params"]) => rows.filter((r) => r.name.trim()).length;
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never;
+const errorLine = (text: string): LogEntry => ({ level: "error", args: [{ k: "str", v: text }] });
 
 export default function App() {
   const [tabs, setTabs] = useState<ReqTab[]>(() => [makeTab()]);
@@ -99,6 +112,11 @@ export default function App() {
   const activeEnvRef = useRef(activeEnv);
   activeEnvRef.current = activeEnv;
   const [view, setView] = useState<"requests" | "environments">("requests");
+  /** Bumped when a script changes variables, so screens showing them reload. */
+  const [varsRevision, setVarsRevision] = useState(0);
+  /** Script output. Kept in memory only, never written to disk. */
+  const [consoleLog, setConsoleLog] = useState<ConsoleEntry[]>([]);
+  const [consoleOpen, setConsoleOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark">(() => {
     try {
       const saved = localStorage.getItem("curlio-theme");
@@ -563,14 +581,56 @@ export default function App() {
     return () => {
       stale = true;
     };
-  }, [activeCollection, activeEnv, view]);
+  }, [activeCollection, activeEnv, view, varsRevision]);
+
+  // ---- Console -------------------------------------------------------------
+
+  const addToConsole = (source: string, entries: DistributiveOmit<ConsoleEntry, "source">[]) =>
+    entries.length && setConsoleLog((l) => [...l, ...entries.map((e) => ({ ...e, source }))].slice(-500));
+  const logRequest = (source: string, request: ReturnType<typeof requestLog>) =>
+    addToConsole(source, [{ level: request.level, request }]);
+
+  // ---- Scripts -------------------------------------------------------------
+
+  /** Runs a script, saves its variable changes and shows its output. Returns an error message, or null. */
+  const execute = async (
+    tabId: number,
+    source: string,
+    script: string,
+    response?: ScriptResponse,
+  ): Promise<string | null> => {
+    if (!script.trim()) return null;
+    try {
+      const environment = activeEnv ? mergeVars(await envApi.read("environment", activeEnv)) : null;
+      const { changes, logs, tests, error } = await runScript({ script, environment, response });
+      addToConsole(source, error ? [...logs, errorLine(error)] : logs);
+      if (tests.length) patchTab(tabId, (t) => ({ tests: [...t.tests, ...tests] }));
+      if (activeEnv && Object.keys(changes).length) {
+        // Read again right before writing, so edits saved while the script loaded are kept.
+        const set = await envApi.read("environment", activeEnv);
+        await envApi.write("environment", activeEnv, applyChanges(set, changes));
+        setVarsRevision((n) => n + 1);
+      }
+      return error;
+    } catch (e) {
+      addToConsole(source, [errorLine(errText(e))]);
+      return errText(e);
+    }
+  };
 
   // ---- Sending -------------------------------------------------------------
 
   const send = async () => {
     if (!active || !draft.url.trim()) return;
     const id = active.id;
-    patchTab(id, { loading: true, error: null });
+    patchTab(id, { loading: true, error: null, scriptError: null, tests: [] });
+    // Runs first, so variables it sets are used by this request.
+    const title = tabTitle(active);
+    const preError = await execute(id, `${title} · pre-request`, draft.scripts.pre);
+    if (preError) {
+      patchTab(id, { loading: false, response: null, error: `Pre-request script failed, request not sent. ${preError}` });
+      return;
+    }
     // `d` keeps the {{placeholders}} (it is what gets saved and recorded in history);
     // `sent` is the same request with variables filled in, used only for the network call.
     let d = draft;
@@ -631,9 +691,13 @@ export default function App() {
       const res = await invoke<SendResponse>("send_request", { req });
       patchTab(id, { response: res });
       void record(res);
+      logRequest(title, requestLog(d, res));
+      const testError = await execute(id, `${title} · tests`, d.scripts.test, res);
+      if (testError) patchTab(id, { scriptError: testError });
     } catch (e) {
       patchTab(id, { response: null, error: String(e) });
       void record(null);
+      logRequest(title, requestLog(d, { error: String(e) }));
     } finally {
       patchTab(id, { loading: false });
     }
@@ -664,6 +728,8 @@ export default function App() {
     headers: filled(draft.headers),
     body: draft.body.type === "none" ? 0 : 1,
     auth: draft.auth.type === "none" ? 0 : 1,
+    pre: draft.scripts.pre.trim() ? 1 : 0,
+    tests: draft.scripts.test.trim() ? 1 : 0,
   };
 
   return (
@@ -683,6 +749,7 @@ export default function App() {
         collections={tree.filter((n) => n.kind === "folder").map((n) => n.name)}
         activeEnv={activeEnv}
         visible={view === "environments"}
+        revision={varsRevision}
         onChanged={() => void refreshEnvs()}
       />
       <div className="workspace" style={view === "requests" ? undefined : { display: "none" }}>
@@ -806,15 +873,31 @@ export default function App() {
                   </>
                 )}
                 {sub === "body" && <BodyEditor key={active.id} vars={editorVars} body={draft.body} onChange={(b) => set("body", b)} />}
-                {(sub === "pre" || sub === "tests") && (
-                  <div className="empty">
-                    <strong>{sub === "pre" ? "Pre-request script" : "Post-response tests"}</strong>
-                    <span>Scripts arrive in milestone M3 (pm.* API, pm.test, pm.expect).</span>
-                  </div>
+                {sub === "pre" && (
+                  <ScriptEditor
+                    key={`pre-${active.id}`}
+                    kind="pre"
+                    value={draft.scripts.pre}
+                    onChange={(pre) => set("scripts", { ...draft.scripts, pre })}
+                  />
+                )}
+                {sub === "tests" && (
+                  <ScriptEditor
+                    key={`test-${active.id}`}
+                    kind="test"
+                    value={draft.scripts.test}
+                    onChange={(test) => set("scripts", { ...draft.scripts, test })}
+                  />
                 )}
               </section>
 
-              <ResponseViewer key={active.id} response={active.response} error={active.error} loading={active.loading} />
+              {active.scriptError && (
+                <div className="script-error" role="alert">
+                  <strong>Post-response script failed.</strong> {active.scriptError}
+                </div>
+              )}
+
+              <ResponseViewer key={active.id} response={active.response} error={active.error} loading={active.loading} tests={active.tests} />
             </>
           ) : (
             <EmptyState
@@ -826,12 +909,20 @@ export default function App() {
           )}
         </main>
       </div>
-      <footer className="statusbar">
-        <span>Console</span>
-        {storageError && <span className="error-text">{storageError}</span>}
-        <span className="spacer" />
-        <span>Offline · no telemetry</span>
-      </footer>
+      <div>
+        {consoleOpen && (
+          <ConsolePanel entries={consoleLog} onClear={() => setConsoleLog([])} onClose={() => setConsoleOpen(false)} />
+        )}
+        <footer className="statusbar">
+          <button className="console-toggle" aria-expanded={consoleOpen} onClick={() => setConsoleOpen((o) => !o)}>
+            Console
+            {consoleLog.length > 0 && <span className="count">{consoleLog.length}</span>}
+          </button>
+          {storageError && <span className="error-text">{storageError}</span>}
+          <span className="spacer" />
+          <span>Offline · no telemetry</span>
+        </footer>
+      </div>
       {dialog}
     </div>
   );

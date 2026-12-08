@@ -55,6 +55,13 @@ export interface RequestDraft {
   headers: KV[];
   body: Body;
   auth: Auth;
+  scripts: Scripts;
+}
+
+/** JavaScript run in the sandbox before sending (`pre`) and after the response (`test`). */
+export interface Scripts {
+  pre: string;
+  test: string;
 }
 
 export interface SendResponse {

@@ -1,10 +1,14 @@
 # Curlio: Progress
 
-Last updated: 2026-11-18 (M2 saved)
+Last updated: 2026-12-08 (M3 steps 1-3 saved)
 
 ## START HERE (handoff for next session)
 
-**Current state:** M1 and M2 are done and were test-driven in the running app (see "M1 test results" and "M2 test results"). M2 delivered: global/collection/environment variables with `{{var}}` substitution, the Environments screen and switcher, cURL import/export, Curlio collection export (single JSON file), import of Curlio and Postman v2.1 collections, and Curlio and Postman environment import plus Curlio environment export. All of it is plain JSON with no accounts or network calls except the user's own requests.
+**Current state:** M1 and M2 are done. M3 (scripts and tests) is partly done: steps 1-3 of 5 (see the "M3" sections near the end). Request-level pre-request and test scripts run in a QuickJS sandbox with the `curlIO` API, with test results and a Postman-style console.
+
+**Next task:** M3 step 4, collection and folder scripts (somewhere to edit them; run order collection, folder, request). Then step 5: keep scripts on Postman import (rewrite `pm.` to `curlIO.`) and check Curlio export/import carries them.
+
+**Still open:** scripts have not been tried in a release build (the CSP allowance for WASM is unverified, because dev mode applies no CSP). The console has no Network section and lists only headers the request sets. A failed request and header masking in the console were not tried in the app.
 
 **Parked by decision (2026-11-18), not planned for now:** OpenAPI 3 import and Postman-format export (collections and environments). Also deferred: OS keychain secrets (variables are plain text; `CLAUDE.md` still mentions the keychain, so reword it or build it later), OAuth 2.0 authorization-code/implicit grants and token refresh.
 
@@ -172,3 +176,34 @@ Found, not fixed:
 
 - Font Awesome Free solid icons (CC BY 4.0) via `@fortawesome/free-solid-svg-icons`, drawn by `components/Icon.tsx`; no web font or CDN. Use these for any new icon
 - Checked in the running app: top bar, sidebar, request bar, response toolbar, fold gutter, Environments
+
+## M3 step 1: sandbox core (2026-12-08)
+
+- Decision: the script API is `curlIO`, not `pm`. Older mentions of `pm` above mean `curlIO`. The Postman importer must rewrite `pm.` to `curlIO.` when it starts importing scripts
+- `src/scripting/sandbox.ts` (`runInSandbox`: fresh QuickJS VM per run, no host access, 5 s and 64 MB limits) and `runScript.ts` (loads the WASM engine on first use)
+- API so far: `curlIO.environment.get/has/set/unset`, `curlIO.response.code/status/responseTime/responseSize/headers.get/has/text()/json()`, `console.log/info/warn/error`
+- A run returns `{ changes, logs, error }`; the caller writes `changes` to the active environment (not wired yet)
+- CSP now allows WASM (`script-src 'wasm-unsafe-eval'`, `connect-src 'self'`)
+- Verified: `npm run build` passes; the sandbox was run in Node. Not yet run inside the app (nothing calls it until step 2), so the CSP change is unverified
+- Next: step 2, the Pre-request and Tests tabs (use `CodeEditor`), saving scripts in the request file, running them around Send
+
+
+## M3 step 2: request scripts (2026-12-08)
+
+- Pre-request and Tests tabs are live (`components/ScriptEditor.tsx`). Saved in the request file as `scripts: { pre, test }`, left out when empty
+- `send` in `App.tsx`: pre script runs before variables are loaded; a failure stops the send. Post-response script runs after the response; a failure shows a banner. Neither runs without text; the post script does not run if the request itself fails
+- `environment.set/unset` is written to the active environment (`scripting/applyChanges.ts`); the Environments screen reloads unless it has unsaved edits
+- Verified in the running dev app: both scripts, variable use in the same request, both error cases, save and reopen. Not tested: Environments screen reload, a release build (dev has no CSP, so the WASM allowance is still unverified)
+- Scripts run on the UI thread, so a runaway script freezes the window until the 5 s limit
+- `console.log` output is collected but not shown until the console panel (next: step 3, `curlIO.test` / `curlIO.expect`, results tab, console panel)
+
+## M3 step 3: tests and console (2026-12-08)
+
+- `curlIO.test(name, fn)` (async allowed) and `curlIO.expect` (`scripting/expect.ts`, small Chai-style subset; unknown words throw). `curlIO.response.to.have.status/header`
+- Response pane has a "Test results" tab with a passed/total badge (`components/TestResults.tsx`)
+- Console in the status bar opens a panel (`components/ConsolePanel.tsx`): script logs and errors, in memory only, last 1000 lines
+- Verified: assertions run in Node; results tab and console checked in the dev app. Release build still not tested
+- Next: step 4, collection and folder scripts
+- Console values are expandable trees (`scripting/inspect.ts`, `components/LogValueView.tsx`); functions show as `ƒ name()`, getters are not called, large values are capped (200 entries per level, depth 8)
+- Each send adds a console line (`requestLog.ts`): method, URL, status, time, size, expandable request/response. The request keeps `{{placeholders}}`; literal secrets are left out and credential headers (including `Set-Cookie`) are masked
+- Console laid out like Postman (reference: `postman photos/`): request rows with status | time, header/body sections, raw log, level filter, drag to resize, bodies over 10 KB open in a viewer (`components/RequestLogView.tsx`). No Network section; only headers the request sets are listed

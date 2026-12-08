@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { newRow } from "./components/KeyValueEditor";
 import { paramsFromUrl, splitUrl, urlFromParams } from "./urlParams";
-import type { Auth, Body, FormField, KV, RawLang, RequestDraft } from "./types";
+import type { Auth, Body, FormField, KV, RawLang, RequestDraft, Scripts } from "./types";
 
 export interface TreeNode {
   kind: "folder" | "request";
@@ -62,6 +62,7 @@ export const emptyDraft = (): RequestDraft => ({
   headers: [newRow()],
   body: emptyBody(),
   auth: emptyAuth(),
+  scripts: { pre: "", test: "" },
 });
 
 export const emptyBody = (): Body => ({
@@ -174,7 +175,15 @@ export function toFile(name: string, d: RequestDraft) {
       accessToken: "",
       expiresAt: null,
     },
+    // Left out when empty, so requests without scripts keep their old shape.
+    ...(d.scripts.pre || d.scripts.test ? { scripts: d.scripts } : {}),
   };
+}
+
+function scriptsFromFile(v: unknown): Scripts {
+  const f = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const text = (s: unknown) => (typeof s === "string" ? s : "");
+  return { pre: text(f.pre), test: text(f.test) };
 }
 
 export function fromFile(data: unknown): RequestDraft {
@@ -193,6 +202,7 @@ export function fromFile(data: unknown): RequestDraft {
     headers: rowsFromFile(f.headers),
     body: bodyFromFile(f.body),
     auth: { ...base.auth, ...(typeof f.auth === "object" && f.auth ? f.auth : {}) },
+    scripts: scriptsFromFile(f.scripts),
   };
 }
 

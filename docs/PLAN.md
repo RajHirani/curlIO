@@ -15,9 +15,9 @@
 - Parked for now: OpenAPI 3 import, Postman v2.1 export
 
 ## M3: Scripts and tests
-- QuickJS WASM sandbox with pm API
+- QuickJS WASM sandbox with the `curlIO` API (Postman import rewrites `pm.` to `curlIO.`)
 - Pre-request and post-response scripts at collection/folder/request level
-- pm.test / pm.expect, test results tab, console panel
+- curlIO.test / curlIO.expect, test results tab, console panel
 
 ## M4: Runner
 - Run collection or folder in order
