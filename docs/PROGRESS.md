@@ -8,9 +8,9 @@ Last updated: 2026-12-08 (M3 built and saved)
 
 **Git:** branch `feat/m3-scripts` (not pushed, not merged to `master`). `47112c7` holds M3 steps 1-3, `3dc3ca1` the rest of M3 and the context menu.
 
-**Next tasks, in order:**
-1. Release build check: run one script in a built app. Dev mode applies no CSP, so the WASM allowance in `tauri.conf.json` is unverified.
-2. M4, the runner (`docs/PLAN.md`).
+**Release build (2026-12-08):** `npm run tauri build` makes `Curlio_0.1.0_x64` MSI and NSIS installers (about 3-4 MB) in `src-tauri/target/release/bundle/`. In the built app a test script and `console.log` ran with no CSP errors, after adding `font-src 'self' data:` (small fonts are inlined by Vite and were blocked). The installers themselves were not run.
+
+**Next task:** M4, the runner (`docs/PLAN.md`).
 
 **Not tried in the app:** a failing folder script, the Export menu item, a failed request and header masking in the console, a real Postman export through the Import dialog, each context menu action.
 
