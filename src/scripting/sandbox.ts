@@ -22,6 +22,9 @@ export interface ScriptInput {
   script: string;
   /** Variables of the active environment, or null when none is selected. */
   environment: Record<string, string> | null;
+  globals?: Record<string, string>;
+  /** Variables of the request's collection, or null when the request is not saved in one. */
+  collectionVariables?: Record<string, string> | null;
   /** Only given to post-response scripts. */
   response?: ScriptResponse;
 }
@@ -39,10 +42,16 @@ export interface TestResult {
   error: string | null;
 }
 
+export type VarStore = "environment" | "globals" | "collectionVariables";
+/** Per store: a string sets the variable, null removes it. */
+export type Changes = Record<VarStore, Record<string, string | null>>;
+
+const noChanges = (): Changes => ({ environment: {}, globals: {}, collectionVariables: {} });
+
 export interface ScriptResult {
   tests: TestResult[];
-  /** Changes to apply to the environment: a string sets the variable, null removes it. */
-  changes: Record<string, string | null>;
+  /** Variable changes to save. */
+  changes: Changes;
   logs: LogEntry[];
   error: string | null;
   /** The engine could not clean up (seen after runaway recursion): load a new one before the next run. */
@@ -62,8 +71,7 @@ const PRELUDE = `(function (input, expect, inspector) {
   const { stringify, parse } = JSON;
   const MAX_LOGS = 500, MAX_LOG_CHARS = 10000;
   const logs = [];
-  const changes = Object.create(null);
-  const env = input.environment && Object.assign(Object.create(null), input.environment);
+  const changes = {};
 
   const format = (v) => {
     if (typeof v === "string") return v;
@@ -81,26 +89,38 @@ const PRELUDE = `(function (input, expect, inspector) {
   };
   globalThis.console = { log: logger("log"), info: logger("info"), warn: logger("warn"), error: logger("error") };
 
-  const needEnv = () => {
-    if (!env) throw new Error("No environment is selected");
-    return env;
+  /** One variable store; \`missing\` explains why it cannot be written to. */
+  const store = (name, initial, missing) => {
+    const vars = initial && Object.assign(Object.create(null), initial);
+    const changed = (changes[name] = Object.create(null));
+    const writable = () => {
+      if (!vars) throw new Error(missing);
+      return vars;
+    };
+    return Object.freeze({
+      get: (key) => (vars ? vars[key] : undefined),
+      has: (key) => !!vars && key in vars,
+      set: (key, value) => {
+        const k = String(key).trim();
+        if (!k) throw new Error("Variable name is empty");
+        const text = value !== null && typeof value === "object" ? stringify(value) : String(value);
+        writable()[k] = text;
+        changed[k] = text;
+      },
+      unset: (key) => {
+        const k = String(key).trim();
+        delete writable()[k];
+        changed[k] = null;
+      },
+    });
   };
-  const environment = {
-    get: (name) => (env ? env[name] : undefined),
-    has: (name) => !!env && name in env,
-    set: (name, value) => {
-      const key = String(name).trim();
-      if (!key) throw new Error("Variable name is empty");
-      const text = value !== null && typeof value === "object" ? stringify(value) : String(value);
-      needEnv()[key] = text;
-      changes[key] = text;
-    },
-    unset: (name) => {
-      const key = String(name).trim();
-      delete needEnv()[key];
-      changes[key] = null;
-    },
-  };
+  const environment = store("environment", input.environment, "No environment is selected");
+  const globals = store("globals", input.globals || {}, "");
+  const collectionVariables = store(
+    "collectionVariables",
+    input.collectionVariables,
+    "Save the request in a collection to use collection variables",
+  );
 
   const tests = [];
   const test = (name, fn) => {
@@ -139,7 +159,7 @@ const PRELUDE = `(function (input, expect, inspector) {
   // Not enumerable, so logging the response does not list the assertion helper.
   if (response) Object.freeze(Object.defineProperty(response, "to", { get: () => expect(response).to }));
 
-  globalThis.curlIO = Object.freeze({ environment: Object.freeze(environment), response, test, expect });
+  globalThis.curlIO = Object.freeze({ environment, globals, collectionVariables, response, test, expect });
 
   return () => stringify({ changes, logs, tests });
 })`;
@@ -157,7 +177,7 @@ function describe(err: unknown): string {
 
 export function runInSandbox(
   quickjs: QuickJSWASMModule,
-  { script, environment, response }: ScriptInput,
+  { script, environment, globals, collectionVariables, response }: ScriptInput,
   limits: Limits = DEFAULT_LIMITS,
 ): ScriptResult {
   const runtime = quickjs.newRuntime();
@@ -166,12 +186,12 @@ export function runInSandbox(
   const vm = runtime.newContext();
   const handles: QuickJSHandle[] = [];
   const keep = (h: QuickJSHandle) => (handles.push(h), h);
-  let result: ScriptResult = { changes: {}, logs: [], tests: [], error: null };
+  let result: ScriptResult = { changes: noChanges(), logs: [], tests: [], error: null };
 
   try {
     const prelude = keep(vm.unwrapResult(vm.evalCode(PRELUDE, "prelude.js")));
     const parse = keep(vm.unwrapResult(vm.evalCode("JSON.parse")));
-    const json = keep(vm.newString(JSON.stringify({ environment, response: response ?? null })));
+    const json = keep(vm.newString(JSON.stringify({ environment, globals, collectionVariables, response: response ?? null })));
     const input = keep(vm.unwrapResult(vm.callFunction(parse, vm.undefined, json)));
     const expect = keep(vm.unwrapResult(vm.evalCode(EXPECT_SOURCE, "expect.js")));
     const inspector = keep(vm.unwrapResult(vm.evalCode(INSPECT_SOURCE, "inspect.js")));

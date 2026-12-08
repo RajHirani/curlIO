@@ -1,6 +1,7 @@
-import { faChevronRight, faClockRotateLeft, faDownload, faFolder, faFolderOpen, faFolderPlus, faLayerGroup, faPen, faPlus, faTrash, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faChevronRight, faClockRotateLeft, faCode, faDownload, faEllipsis, faFolder, faFolderOpen, faFolderPlus, faLayerGroup, faPen, faPlus, faTrash, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "./Icon";
-import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { ContextMenu, type MenuItem } from "./ContextMenu";
 import type { HistoryEntry, TreeNode } from "../storage";
 
 export function MethodBadge({ method }: { method: string }) {
@@ -14,6 +15,7 @@ interface Actions {
   onRename: (node: TreeNode) => void;
   onDelete: (node: TreeNode) => void;
   onExport: (node: TreeNode) => void;
+  onScripts: (node: TreeNode) => void;
 }
 
 function filterTree(nodes: TreeNode[], q: string): TreeNode[] {
@@ -41,6 +43,40 @@ function IconButton({ title, onClick, children }: { title: string; onClick: () =
   );
 }
 
+/** A tree row's menu, opened by right-click or its "more" button. */
+function useRowMenu(items: MenuItem[]) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const close = useCallback(() => setAt(null), []);
+  return {
+    open: !!at,
+    onContextMenu: (e: MouseEvent) => {
+      e.preventDefault();
+      // The keyboard menu key gives no pointer position: use the row instead.
+      const box = e.currentTarget.getBoundingClientRect();
+      setAt(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: box.left + 24, y: box.bottom });
+    },
+    button: (
+      <span className="row-actions">
+        <button
+          className="icon-btn small-btn"
+          title="More actions"
+          aria-label="More actions"
+          aria-haspopup="menu"
+          onClick={(e) => {
+            e.stopPropagation();
+            const box = e.currentTarget.getBoundingClientRect();
+            setAt({ x: box.left, y: box.bottom + 2 });
+          }}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <Icon icon={faEllipsis} />
+        </button>
+      </span>
+    ),
+    menu: at && <ContextMenu x={at.x} y={at.y} items={items} onClose={close} />,
+  };
+}
+
 function Node({
   node,
   depth,
@@ -56,6 +92,20 @@ function Node({
 }) {
   const [open, setOpen] = useState(true);
   const pad = { paddingLeft: 8 + depth * 16 };
+  const rename = { label: "Rename", icon: faPen, onSelect: () => actions.onRename(node) };
+  const remove = { label: "Delete", icon: faTrash, onSelect: () => actions.onDelete(node), danger: true };
+  const menu = useRowMenu(
+    node.kind === "request"
+      ? [rename, remove]
+      : [
+          { label: "New request", icon: faPlus, onSelect: () => actions.onNewRequest(node.path) },
+          { label: "New folder", icon: faFolderPlus, onSelect: () => actions.onNewFolder(node.path) },
+          { label: "Scripts", icon: faCode, onSelect: () => actions.onScripts(node) },
+          { label: "Export", icon: faDownload, onSelect: () => actions.onExport(node) },
+          rename,
+          remove,
+        ],
+  );
   const press = (fn: () => void) => (e: KeyboardEvent) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -66,21 +116,22 @@ function Node({
   if (node.kind === "request") {
     const open = () => actions.onOpen(node.path);
     return (
-      <div
-        className={`tree-row${node.path === activePath ? " active" : ""}`}
-        style={pad}
-        role="button"
-        tabIndex={0}
-        onClick={open}
-        onKeyDown={press(open)}
-      >
-        <MethodBadge method={node.method ?? "GET"} />
-        <span className="tree-name">{node.name}</span>
-        <span className="row-actions">
-          <IconButton title="Rename" onClick={() => actions.onRename(node)}><Icon icon={faPen} /></IconButton>
-          <IconButton title="Delete" onClick={() => actions.onDelete(node)}><Icon icon={faTrash} /></IconButton>
-        </span>
-      </div>
+      <>
+        <div
+          className={`tree-row${node.path === activePath ? " active" : ""}${menu.open ? " menu-open" : ""}`}
+          style={pad}
+          role="button"
+          tabIndex={0}
+          onClick={open}
+          onKeyDown={press(open)}
+          onContextMenu={menu.onContextMenu}
+        >
+          <MethodBadge method={node.method ?? "GET"} />
+          <span className="tree-name">{node.name}</span>
+          {menu.button}
+        </div>
+        {menu.menu}
+      </>
     );
   }
 
@@ -88,18 +139,21 @@ function Node({
   const toggle = () => setOpen(!open);
   return (
     <>
-      <div className="tree-row folder" style={pad} role="button" tabIndex={0} onClick={toggle} onKeyDown={press(toggle)}>
+      <div
+        className={`tree-row folder${menu.open ? " menu-open" : ""}`}
+        style={pad}
+        role="button"
+        tabIndex={0}
+        onClick={toggle}
+        onKeyDown={press(toggle)}
+        onContextMenu={menu.onContextMenu}
+      >
         <Icon icon={faChevronRight} className={`chev${isOpen ? " open" : ""}`} />
         <Icon icon={isOpen ? faFolderOpen : faFolder} className="folder-icon" />
         <span className="tree-name">{node.name}</span>
-        <span className="row-actions">
-          <IconButton title="New request" onClick={() => actions.onNewRequest(node.path)}><Icon icon={faPlus} /></IconButton>
-          <IconButton title="New folder" onClick={() => actions.onNewFolder(node.path)}><Icon icon={faFolderPlus} /></IconButton>
-          <IconButton title="Export collection to a JSON file" onClick={() => actions.onExport(node)}><Icon icon={faDownload} /></IconButton>
-          <IconButton title="Rename" onClick={() => actions.onRename(node)}><Icon icon={faPen} /></IconButton>
-          <IconButton title="Delete" onClick={() => actions.onDelete(node)}><Icon icon={faTrash} /></IconButton>
-        </span>
+        {menu.button}
       </div>
+      {menu.menu}
       {isOpen &&
         node.children.map((c) => (
           <Node key={c.path} node={c} depth={depth + 1} activePath={activePath} forceOpen={forceOpen} actions={actions} />

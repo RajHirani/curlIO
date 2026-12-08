@@ -2,21 +2,25 @@ import { newRow } from "./components/KeyValueEditor";
 import { looksLikeCurl } from "./curl";
 import { COLLECTION_FORMAT, COLLECTION_VERSION, ENVIRONMENT_FORMAT } from "./exportCollection";
 import { isPostmanEnvironment } from "./importEnvironment";
+import { postmanScripts } from "./importScripts";
+import { folderScriptsApi, scriptsFrom } from "./folderScripts";
 import { envApi, newVariable, type Variable } from "./environments";
 import { api, emptyAuth, emptyBody, emptyDraft, fromFile, joinPath, requestPath, sanitizeName, toFile } from "./storage";
 import { splitUrl, urlFromParams } from "./urlParams";
-import type { Auth, Body, FormField, KV, RawLang, RequestDraft } from "./types";
+import type { Auth, Body, FormField, KV, RawLang, RequestDraft, Scripts } from "./types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type J = Record<string, any>;
 
 type PNode =
-  | { kind: "folder"; name: string; children: PNode[] }
+  | { kind: "folder"; name: string; scripts: Scripts; children: PNode[] }
   | { kind: "request"; name: string; file: ReturnType<typeof toFile> };
 
 interface Parsed {
   name: string;
   variables: Variable[];
+  /** The collection's own scripts. */
+  scripts: Scripts;
   items: PNode[];
   notes: string[];
 }
@@ -67,14 +71,14 @@ function parseCurlio(j: J): Parsed {
     (Array.isArray(items) ? items : []).flatMap((it): PNode[] => {
       if (!isObj(it)) return [];
       const name = str(it.name) || "Untitled";
-      if (it.type === "folder") return [{ kind: "folder", name, children: walk(it.items) }];
+      if (it.type === "folder") return [{ kind: "folder", name, scripts: scriptsFrom(it.scripts), children: walk(it.items) }];
       if (it.type === "request" && isObj(it.request)) return [{ kind: "request", name, file: toFile(name, fromFile(it.request)) }];
       return [];
     });
   const variables = (Array.isArray(j.variables) ? j.variables : [])
     .filter((v: unknown) => isObj(v) && str(v.name))
     .map((v: J) => variable(str(v.name), str(v.value), v.enabled !== false));
-  return { name: str(j.name) || "Imported collection", variables, items: walk(j.items), notes: [] };
+  return { name: str(j.name) || "Imported collection", variables, scripts: scriptsFrom(j.scripts), items: walk(j.items), notes: [] };
 }
 
 // ---- Postman v2.1 collection ---------------------------------------------------
@@ -208,29 +212,39 @@ function pmRequest(item: J, inherited: Auth | null, notes: Set<string>): Request
 
 function parsePostman(j: J): Parsed {
   const notes = new Set<string>();
-  let scripts = 0;
+  let imported = 0;
+  const unsupported = new Set<string>();
+  const convert = (events: unknown) => {
+    const found = postmanScripts(events);
+    found.unsupported.forEach((u) => unsupported.add(u));
+    if (found.scripts.pre || found.scripts.test) imported++;
+    return found.scripts;
+  };
   const walk = (items: unknown, inherited: Auth | null): PNode[] =>
     (Array.isArray(items) ? items : []).flatMap((it): PNode[] => {
       if (!isObj(it)) return [];
       const name = str(it.name) || "Untitled";
       if (Array.isArray(it.item)) {
-        if (Array.isArray(it.event) && it.event.length) scripts++;
         const own = pmAuth(it.auth, notes);
-        return [{ kind: "folder", name, children: walk(it.item, own === undefined ? inherited : own) }];
+        const scripts = convert(it.event);
+        return [{ kind: "folder", name, scripts, children: walk(it.item, own === undefined ? inherited : own) }];
       }
-      if (Array.isArray(it.event) && it.event.length) scripts++;
-      return [{ kind: "request", name, file: toFile(name, pmRequest(it, inherited, notes)) }];
+      const scripts = convert(it.event);
+      return [{ kind: "request", name, file: toFile(name, { ...pmRequest(it, inherited, notes), scripts }) }];
     });
 
-  if (Array.isArray(j.event) && j.event.length) scripts++;
+  const scripts = convert(j.event);
   const root = pmAuth(j.auth, notes) ?? null;
   const items = walk(j.item, root);
   const out = [...notes];
-  if (scripts) out.push(`Scripts and tests were not imported (${scripts} found); scripting arrives in a later version.`);
+  if (imported)
+    out.push(`Scripts were imported (${imported} place(s): requests, folders or the collection), with pm renamed to curlIO. Read them before you send: they can change your environment variables.`);
+  if (unsupported.size)
+    out.push(`Not supported yet, so scripts using these will fail: ${[...unsupported].sort().join(", ")}.`);
   const variables = (Array.isArray(j.variable) ? j.variable : [])
     .filter((v: unknown) => isObj(v) && str(v.key))
     .map((v: J) => variable(str(v.key), str(v.value), !v.disabled));
-  return { name: str(j.info?.name) || "Imported collection", variables, items, notes: out };
+  return { name: str(j.info?.name) || "Imported collection", variables, scripts, items, notes: out };
 }
 
 // ---- Writing to the workspace --------------------------------------------------
@@ -254,12 +268,17 @@ function unique(name: string, used: Set<string>): string {
   return n;
 }
 
+async function writeScripts(folder: string, scripts: Scripts) {
+  if (scripts.pre || scripts.test) await folderScriptsApi.write(folder, scripts);
+}
+
 async function writeNodes(parent: string, nodes: PNode[]) {
   const used = new Set<string>();
   for (const n of nodes) {
     if (n.kind === "folder") {
       const path = joinPath(parent, unique(n.name, used));
       await api.createFolder(path);
+      await writeScripts(path, n.scripts);
       await writeNodes(path, n.children);
     } else {
       const name = unique(n.name, used);
@@ -286,6 +305,7 @@ export async function importCollectionText(text: string): Promise<ImportResult> 
   const name = unique(parsed.name, top);
   await api.createFolder(name);
   try {
+    await writeScripts(name, parsed.scripts);
     await writeNodes(name, parsed.items);
     if (parsed.variables.length) await envApi.write("collection", name, { variables: parsed.variables });
   } catch (e) {

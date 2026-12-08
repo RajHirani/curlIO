@@ -36,6 +36,8 @@ pub fn run() {
             storage::create_folder,
             storage::rename_item,
             storage::delete_item,
+            storage::folder_scripts_read,
+            storage::folder_scripts_write,
             environments::env_list,
             environments::env_read,
             environments::env_write,

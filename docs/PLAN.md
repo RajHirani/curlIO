@@ -1,6 +1,6 @@
 # Curlio: Plan
 
-## M1: Shell and requests 
+## M1: Shell and requests (done)
 - Scaffold Tauri 2 + React + TS app
 - Request builder: method, URL, params, headers, body, auth
 - Rust command to send requests; response viewer (pretty/raw/headers/time/size)
@@ -14,12 +14,15 @@
 - Export: native Curlio collection/environment, cURL
 - Parked for now: OpenAPI 3 import, Postman v2.1 export
 
-## M3: Scripts and tests
+## M3: Scripts and tests (done; release build check pending)
 - QuickJS WASM sandbox with the `curlIO` API (Postman import rewrites `pm.` to `curlIO.`)
 - Pre-request and post-response scripts at collection/folder/request level
-- curlIO.test / curlIO.expect, test results tab, console panel
+- curlIO.test / curlIO.expect, test results tab, console panel (request logs, filter, resize)
+- Script access to environment, global and collection variables
+- Not planned for now: `pm.variables`, `pm.sendRequest`, console Network section
+- Pending: confirm scripts run in a release build
 
-## M4: Runner
+## M4: Runner (next)
 - Run collection or folder in order
 - Data file import (CSV or JSON): one iteration per row, row values as variables
 - Delay between requests, stop on failure option

@@ -17,14 +17,16 @@ import { TopBar } from "./components/TopBar";
 import { buildRequest } from "./buildRequest";
 import { requestLog } from "./requestLog";
 import { EnvironmentsView } from "./components/EnvironmentsView";
-import { envApi } from "./environments";
+import { envApi, type VarScope } from "./environments";
 import { mergeVars, resolveDraft, unresolved, type VarMap } from "./variables";
 import { BodyEditor } from "./components/BodyEditor";
 import { ScriptEditor } from "./components/ScriptEditor";
+import { FolderScriptsDialog } from "./components/FolderScriptsDialog";
+import { folderScriptsApi, parentFolders } from "./folderScripts";
 import { ConsolePanel, type ConsoleEntry } from "./components/ConsolePanel";
 import { applyChanges } from "./scripting/applyChanges";
 import { runScript } from "./scripting/runScript";
-import type { LogEntry, ScriptResponse, TestResult } from "./scripting/sandbox";
+import type { LogEntry, ScriptResponse, TestResult, VarStore } from "./scripting/sandbox";
 import { EmptyState } from "./components/EmptyState";
 import { fetchOAuthToken, oauthProblem, tokenExpired } from "./oauth";
 import { paramsFromUrl, urlFromParams } from "./urlParams";
@@ -44,7 +46,7 @@ import {
   type HistoryEntry,
   type TreeNode,
 } from "./storage";
-import { METHODS, type RequestDraft, type SendResponse } from "./types";
+import { METHODS, type Scripts, type RequestDraft, type SendResponse } from "./types";
 
 type Tab = "params" | "auth" | "headers" | "body" | "pre" | "tests";
 
@@ -467,6 +469,26 @@ export default function App() {
     );
   };
 
+  const editScripts = async (node: TreeNode) => {
+    try {
+      const initial = await folderScriptsApi.read(node.path);
+      setDialog(
+        <FolderScriptsDialog
+          title={`Scripts for ${node.path}`}
+          initial={initial}
+          onClose={closeDialog}
+          onSave={async (scripts) => {
+            const err = await guarded(() => folderScriptsApi.write(node.path, scripts));
+            if (!err) closeDialog();
+            return err;
+          }}
+        />,
+      );
+    } catch (e) {
+      setStorageError(errText(e));
+    }
+  };
+
   // ---- Import / export -----------------------------------------------------
 
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -597,18 +619,33 @@ export default function App() {
     tabId: number,
     source: string,
     script: string,
+    /** The request's collection folder; undefined for an unsaved request. */
+    collection: string | undefined,
     response?: ScriptResponse,
   ): Promise<string | null> => {
     if (!script.trim()) return null;
     try {
-      const environment = activeEnv ? mergeVars(await envApi.read("environment", activeEnv)) : null;
-      const { changes, logs, tests, error } = await runScript({ script, environment, response });
+      const stores: Record<VarStore, [VarScope, string] | null> = {
+        environment: activeEnv ? ["environment", activeEnv] : null,
+        globals: ["global", ""],
+        collectionVariables: collection ? ["collection", collection] : null,
+      };
+      const read = async (at: [VarScope, string] | null) =>
+        at ? mergeVars(await envApi.read(...at)) : null;
+      const { changes, logs, tests, error } = await runScript({
+        script,
+        environment: await read(stores.environment),
+        globals: (await read(stores.globals)) ?? {},
+        collectionVariables: await read(stores.collectionVariables),
+        response,
+      });
       addToConsole(source, error ? [...logs, errorLine(error)] : logs);
       if (tests.length) patchTab(tabId, (t) => ({ tests: [...t.tests, ...tests] }));
-      if (activeEnv && Object.keys(changes).length) {
-        // Read again right before writing, so edits saved while the script loaded are kept.
-        const set = await envApi.read("environment", activeEnv);
-        await envApi.write("environment", activeEnv, applyChanges(set, changes));
+      for (const name of Object.keys(stores) as VarStore[]) {
+        const at = stores[name];
+        if (!at || !Object.keys(changes[name] ?? {}).length) continue;
+        // Read again right before writing, so edits saved while the script ran are kept.
+        await envApi.write(...at, applyChanges(await envApi.read(...at), changes[name]));
         setVarsRevision((n) => n + 1);
       }
       return error;
@@ -618,18 +655,39 @@ export default function App() {
     }
   };
 
+  /** The scripts that apply to a request, in run order: collection, folders, then its own. */
+  const scriptChain = async (path: string | null, own: Scripts) => {
+    const folders = path ? parentFolders(path) : [];
+    const inherited = await Promise.all(
+      folders.map(async (f) => ({ name: f, scripts: await folderScriptsApi.read(f) })),
+    );
+    return [...inherited, { name: "", scripts: own }];
+  };
+
   // ---- Sending -------------------------------------------------------------
 
   const send = async () => {
     if (!active || !draft.url.trim()) return;
     const id = active.id;
     patchTab(id, { loading: true, error: null, scriptError: null, tests: [] });
-    // Runs first, so variables it sets are used by this request.
     const title = tabTitle(active);
-    const preError = await execute(id, `${title} · pre-request`, draft.scripts.pre);
-    if (preError) {
-      patchTab(id, { loading: false, response: null, error: `Pre-request script failed, request not sent. ${preError}` });
+    const collection = active.path?.split("/")[0];
+    // Pre-request scripts run first, so variables they set are used by this request.
+    let chain: Awaited<ReturnType<typeof scriptChain>>;
+    try {
+      chain = await scriptChain(active.path, draft.scripts);
+    } catch (e) {
+      patchTab(id, { loading: false, response: null, error: errText(e) });
       return;
+    }
+    for (const { name, scripts } of chain) {
+      const label = name ? `${name} · pre-request` : `${title} · pre-request`;
+      const failed = await execute(id, label, scripts.pre, collection);
+      if (failed) {
+        const where = name ? ` of "${name}"` : "";
+        patchTab(id, { loading: false, response: null, error: `Pre-request script${where} failed, request not sent. ${failed}` });
+        return;
+      }
     }
     // `d` keeps the {{placeholders}} (it is what gets saved and recorded in history);
     // `sent` is the same request with variables filled in, used only for the network call.
@@ -692,8 +750,14 @@ export default function App() {
       patchTab(id, { response: res });
       void record(res);
       logRequest(title, requestLog(d, res));
-      const testError = await execute(id, `${title} · tests`, d.scripts.test, res);
-      if (testError) patchTab(id, { scriptError: testError });
+      // Every level's tests run, even after one of them fails.
+      const failures: string[] = [];
+      for (const { name, scripts } of chain) {
+        const label = name ? `${name} · tests` : `${title} · tests`;
+        const failed = await execute(id, label, scripts.test, collection, res);
+        if (failed) failures.push(name ? `${name}: ${failed}` : failed);
+      }
+      if (failures.length) patchTab(id, { scriptError: failures.join("\n") });
     } catch (e) {
       patchTab(id, { response: null, error: String(e) });
       void record(null);
@@ -768,6 +832,7 @@ export default function App() {
           onRename={rename}
           onDelete={remove}
           onExport={exportCollection}
+          onScripts={editScripts}
         />
         <main className="main">
           <div className="req-tabs">

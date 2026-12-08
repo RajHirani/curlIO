@@ -1,18 +1,23 @@
 # Curlio: Progress
 
-Last updated: 2026-12-08 (M3 steps 1-3 saved)
+Last updated: 2026-12-08 (M3 built and saved)
 
 ## START HERE (handoff for next session)
 
-**Current state:** M1 and M2 are done. M3 (scripts and tests) is partly done: steps 1-3 of 5 (see the "M3" sections near the end). Request-level pre-request and test scripts run in a QuickJS sandbox with the `curlIO` API, with test results and a Postman-style console.
+**Current state:** M1, M2 and M3 are built. Collection, folder and request scripts run in a QuickJS sandbox with the `curlIO` API (environment, globals, collection variables, response, test, expect), with test results and a Postman-style console. Sidebar row actions are a context menu. Details are in the "M3" sections near the end.
 
-**Next task:** M3 step 4, collection and folder scripts (somewhere to edit them; run order collection, folder, request). Then step 5: keep scripts on Postman import (rewrite `pm.` to `curlIO.`) and check Curlio export/import carries them.
+**Git:** branch `feat/m3-scripts` (not pushed, not merged to `master`). `47112c7` holds steps 1-3. Steps 4 and 5, global/collection variables in scripts and the context menu are in the working tree until committed.
 
-**Still open:** scripts have not been tried in a release build (the CSP allowance for WASM is unverified, because dev mode applies no CSP). The console has no Network section and lists only headers the request sets. A failed request and header masking in the console were not tried in the app.
+**Next tasks, in order:**
+1. Commit the work on `feat/m3-scripts`.
+2. Release build check: run one script in a built app. Dev mode applies no CSP, so the WASM allowance in `tauri.conf.json` is unverified.
+3. M4, the runner (`docs/PLAN.md`).
+
+**Not tried in the app:** a failing folder script, the Export menu item, a failed request and header masking in the console, a real Postman export through the Import dialog, each context menu action.
+
+**Known limits:** the console has no Network section and lists only headers the request sets; scripts run on the UI thread (a runaway script freezes the window for up to 5 s); `pm.variables`, `pm.sendRequest` and other unlisted `pm` members are not supported; the sidebar does not mark folders that have scripts.
 
 **Parked by decision (2026-11-18), not planned for now:** OpenAPI 3 import and Postman-format export (collections and environments). Also deferred: OS keychain secrets (variables are plain text; `CLAUDE.md` still mentions the keychain, so reword it or build it later), OAuth 2.0 authorization-code/implicit grants and token refresh.
-
-**Next task:** M3 (scripts and tests): QuickJS WASM sandbox with the `pm` API, pre-request and post-response scripts at collection/folder/request level, `pm.test` / `pm.expect`, test results tab, console panel. The Pre-request and Tests sub-tabs and the "Console" footer in the UI are placeholders. Imported Postman scripts are currently skipped with a note; M3 can start importing them. Before starting, `git init` is still advisable (the project is not a repo).
 
 **Before building UI, read:**
 - `docs/THEME.md` (colors and typography) and `docs/logo.svg` (app icon). CLAUDE.md now points at them as the source of truth.
@@ -207,3 +212,16 @@ Found, not fixed:
 - Console values are expandable trees (`scripting/inspect.ts`, `components/LogValueView.tsx`); functions show as `ƒ name()`, getters are not called, large values are capped (200 entries per level, depth 8)
 - Each send adds a console line (`requestLog.ts`): method, URL, status, time, size, expandable request/response. The request keeps `{{placeholders}}`; literal secrets are left out and credential headers (including `Set-Cookie`) are masked
 - Console laid out like Postman (reference: `postman photos/`): request rows with status | time, header/body sections, raw log, level filter, drag to resize, bodies over 10 KB open in a viewer (`components/RequestLogView.tsx`). No Network section; only headers the request sets are listed
+
+## M3 step 5: scripts in import/export (2026-12-08)
+
+- Postman import keeps request scripts, renaming `pm` to `curlIO` (`importScripts.ts`, parser-based). Unsupported members are listed in the import dialog; collection and folder scripts are listed as skipped
+- Curlio export/import carries request scripts
+- Scripts also have `curlIO.globals` and `curlIO.collectionVariables` (`get/has/set/unset`); collection variables need a request saved in a collection
+
+## M3 step 4: collection and folder scripts (2026-12-08)
+
+- Stored in `<folder>/.scripts.json` (`version`, `pre`, `test`); Rust `folder_scripts_read` / `folder_scripts_write`; `src/folderScripts.ts`
+- Sidebar row actions are a context menu (right-click or the ⋯ button, `components/ContextMenu.tsx`). Scripts are edited from its Scripts item (`components/FolderScriptsDialog.tsx`)
+- Order for pre-request and tests: collection, folders (outer to inner), request. A pre-request failure stops the send. Unsaved requests have no inherited scripts
+- Curlio export/import and Postman import carry them

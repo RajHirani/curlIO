@@ -368,3 +368,13 @@ kbd { font-family: var(--mono); font-size: 11px; background: var(--surface-varia
 .tree-row:hover .row-actions, .tree-row:focus-within .row-actions { flex: none; }
 .script-error { padding: 6px 16px; color: var(--error); border-bottom: 1px solid var(--border); white-space: pre-wrap; }
 .req-tabs, .request-bar, .main > .subtabs { flex-shrink: 0; }
+.dialog.scripts-dialog { width: min(820px, calc(100vw - 32px)); }
+.scripts-dialog .code-editor { height: 45vh; border: 1px solid var(--border); border-radius: 4px; }
+.scripts-dialog .section-title { margin-bottom: -4px; }
+.tree-row.menu-open { background: var(--hover); }
+.tree-row.menu-open .row-actions { display: flex; flex: none; }
+.context-menu { position: fixed; z-index: 20; min-width: 170px; padding: 4px; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); }
+.context-menu button { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 10px; border-radius: 4px; text-align: left; }
+.context-menu button:hover, .context-menu button:focus-visible { background: var(--hover); }
+.context-menu .icon { width: 14px; color: var(--text-muted); }
+.context-menu .danger-item, .context-menu .danger-item .icon { color: var(--error); }
