@@ -9,8 +9,8 @@ interface Props {
   /** Selected environment name, "" for none. */
   activeEnv: string;
   onSelectEnv: (name: string) => void;
-  view: "requests" | "environments";
-  onChangeView: (v: "requests" | "environments") => void;
+  view: "requests" | "environments" | "runner";
+  onChangeView: (v: "requests" | "environments" | "runner") => void;
   onImport: () => void;
 }
 
@@ -30,7 +30,10 @@ export function TopBar({ theme, onToggleTheme, environments, activeEnv, onSelect
           <Icon icon={faSliders} />
           Environments
         </button>
-        <button><Icon icon={faPlay} />Runner</button>
+        <button className={view === "runner" ? "active" : ""} onClick={() => onChangeView("runner")}>
+          <Icon icon={faPlay} />
+          Runner
+        </button>
         <button onClick={onImport}><Icon icon={faFileImport} />Import</button>
       </nav>
       <div className="topbar-right">

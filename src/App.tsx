@@ -23,6 +23,7 @@ import { BodyEditor } from "./components/BodyEditor";
 import { ScriptEditor } from "./components/ScriptEditor";
 import { FolderScriptsDialog } from "./components/FolderScriptsDialog";
 import { folderScriptsApi, parentFolders } from "./folderScripts";
+import { RunnerView } from "./components/RunnerView";
 import { ConsolePanel, type ConsoleEntry } from "./components/ConsolePanel";
 import { applyChanges } from "./scripting/applyChanges";
 import { runScript } from "./scripting/runScript";
@@ -113,7 +114,8 @@ export default function App() {
   const [activeEnv, setActiveEnv] = useState("");
   const activeEnvRef = useRef(activeEnv);
   activeEnvRef.current = activeEnv;
-  const [view, setView] = useState<"requests" | "environments">("requests");
+  const [view, setView] = useState<"requests" | "environments" | "runner">("requests");
+  const [runnerTarget, setRunnerTarget] = useState("");
   /** Bumped when a script changes variables, so screens showing them reload. */
   const [varsRevision, setVarsRevision] = useState(0);
   /** Script output. Kept in memory only, never written to disk. */
@@ -816,6 +818,15 @@ export default function App() {
         revision={varsRevision}
         onChanged={() => void refreshEnvs()}
       />
+      <RunnerView
+        tree={tree}
+        activeEnv={activeEnv}
+        visible={view === "runner"}
+        target={runnerTarget}
+        onTarget={setRunnerTarget}
+        onScript={({ source, logs, error }) => addToConsole(source, error ? [...logs, errorLine(error)] : logs)}
+        onVarsChanged={() => setVarsRevision((n) => n + 1)}
+      />
       <div className="workspace" style={view === "requests" ? undefined : { display: "none" }}>
         <Sidebar
           tree={tree}
@@ -833,6 +844,10 @@ export default function App() {
           onDelete={remove}
           onExport={exportCollection}
           onScripts={editScripts}
+          onRun={(node) => {
+            setRunnerTarget(node.path);
+            setView("runner");
+          }}
         />
         <main className="main">
           <div className="req-tabs">

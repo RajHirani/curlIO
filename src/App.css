@@ -378,3 +378,31 @@ kbd { font-family: var(--mono); font-size: 11px; background: var(--surface-varia
 .context-menu button:hover, .context-menu button:focus-visible { background: var(--hover); }
 .context-menu .icon { width: 14px; color: var(--text-muted); }
 .context-menu .danger-item, .context-menu .danger-item .icon { color: var(--error); }
+
+/* Runner */
+.runner-view { display: grid; grid-template-columns: 300px 1fr; min-height: 0; background: var(--surface); }
+.runner-config { background: var(--surface-variant); border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 12px; overflow: auto; padding: 16px; }
+.runner-config h2 { margin: 0; font-size: 18px; font-weight: 500; }
+.runner-note { color: var(--text-muted); font-size: 12px; }
+.runner-data { display: flex; flex-direction: column; gap: 4px; font-weight: 400; }
+.runner-data strong { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runner-data span { font-size: 12px; word-break: break-word; }
+.runner-check { display: flex; align-items: center; gap: 8px; }
+.runner-results { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.runner-summary { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.runner-summary .spacer { flex: 1; }
+.run-phase { font-weight: 600; }
+.run-phase.running { color: var(--primary); }
+.good { color: var(--success); }
+.bad { color: var(--error); font-weight: 600; }
+.runner-list { overflow: auto; padding: 8px 16px 16px; min-height: 0; }
+.iter-head { margin: 12px 0 4px; font-size: 11px; text-transform: uppercase; color: var(--text-muted); }
+.run-row { border-bottom: 1px solid var(--border); }
+.run-line { display: flex; align-items: center; gap: 12px; padding: 7px 0; cursor: pointer; }
+.run-line:hover { background: var(--hover); }
+.run-line .test-badge { width: 48px; }
+.run-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-meta { color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+.run-detail { padding: 0 0 10px 60px; display: flex; flex-direction: column; gap: 6px; }
+.run-url { font-family: var(--mono); font-size: 12px; color: var(--text-muted); word-break: break-all; }
+.runner-config button { min-height: 32px; padding: 6px 14px; border-radius: 6px; }

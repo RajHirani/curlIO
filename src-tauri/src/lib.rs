@@ -33,6 +33,7 @@ pub fn run() {
             storage::write_request,
             storage::write_export_file,
             storage::read_import_file,
+            storage::read_data_file,
             storage::create_folder,
             storage::rename_item,
             storage::delete_item,

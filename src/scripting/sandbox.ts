@@ -25,6 +25,8 @@ export interface ScriptInput {
   globals?: Record<string, string>;
   /** Variables of the request's collection, or null when the request is not saved in one. */
   collectionVariables?: Record<string, string> | null;
+  /** The current runner row; read-only for scripts. Absent outside the runner. */
+  iterationData?: Record<string, string>;
   /** Only given to post-response scripts. */
   response?: ScriptResponse;
 }
@@ -122,6 +124,12 @@ const PRELUDE = `(function (input, expect, inspector) {
     "Save the request in a collection to use collection variables",
   );
 
+  const data = Object.assign(Object.create(null), input.iterationData || {});
+  const iterationData = Object.freeze({
+    get: (key) => data[key],
+    has: (key) => key in data,
+  });
+
   const tests = [];
   const test = (name, fn) => {
     const result = { name: String(name).slice(0, 500), passed: false, error: "The test did not finish" };
@@ -159,7 +167,7 @@ const PRELUDE = `(function (input, expect, inspector) {
   // Not enumerable, so logging the response does not list the assertion helper.
   if (response) Object.freeze(Object.defineProperty(response, "to", { get: () => expect(response).to }));
 
-  globalThis.curlIO = Object.freeze({ environment, globals, collectionVariables, response, test, expect });
+  globalThis.curlIO = Object.freeze({ environment, globals, collectionVariables, iterationData, response, test, expect });
 
   return () => stringify({ changes, logs, tests });
 })`;
@@ -177,7 +185,7 @@ function describe(err: unknown): string {
 
 export function runInSandbox(
   quickjs: QuickJSWASMModule,
-  { script, environment, globals, collectionVariables, response }: ScriptInput,
+  { script, environment, globals, collectionVariables, iterationData, response }: ScriptInput,
   limits: Limits = DEFAULT_LIMITS,
 ): ScriptResult {
   const runtime = quickjs.newRuntime();
@@ -191,7 +199,7 @@ export function runInSandbox(
   try {
     const prelude = keep(vm.unwrapResult(vm.evalCode(PRELUDE, "prelude.js")));
     const parse = keep(vm.unwrapResult(vm.evalCode("JSON.parse")));
-    const json = keep(vm.newString(JSON.stringify({ environment, globals, collectionVariables, response: response ?? null })));
+    const json = keep(vm.newString(JSON.stringify({ environment, globals, collectionVariables, iterationData: iterationData ?? {}, response: response ?? null })));
     const input = keep(vm.unwrapResult(vm.callFunction(parse, vm.undefined, json)));
     const expect = keep(vm.unwrapResult(vm.evalCode(EXPECT_SOURCE, "expect.js")));
     const inspector = keep(vm.unwrapResult(vm.evalCode(INSPECT_SOURCE, "inspect.js")));

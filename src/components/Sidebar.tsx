@@ -1,4 +1,4 @@
-import { faChevronRight, faClockRotateLeft, faCode, faDownload, faEllipsis, faFolder, faFolderOpen, faFolderPlus, faLayerGroup, faPen, faPlus, faTrash, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { faChevronRight, faClockRotateLeft, faCode, faDownload, faEllipsis, faFolder, faFolderOpen, faFolderPlus, faLayerGroup, faPen, faPlay, faPlus, faTrash, faXmark } from "@fortawesome/free-solid-svg-icons";
 import { Icon } from "./Icon";
 import { useCallback, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ContextMenu, type MenuItem } from "./ContextMenu";
@@ -16,6 +16,7 @@ interface Actions {
   onDelete: (node: TreeNode) => void;
   onExport: (node: TreeNode) => void;
   onScripts: (node: TreeNode) => void;
+  onRun: (node: TreeNode) => void;
 }
 
 function filterTree(nodes: TreeNode[], q: string): TreeNode[] {
@@ -100,6 +101,7 @@ function Node({
       : [
           { label: "New request", icon: faPlus, onSelect: () => actions.onNewRequest(node.path) },
           { label: "New folder", icon: faFolderPlus, onSelect: () => actions.onNewFolder(node.path) },
+          { label: "Run", icon: faPlay, onSelect: () => actions.onRun(node) },
           { label: "Scripts", icon: faCode, onSelect: () => actions.onScripts(node) },
           { label: "Export", icon: faDownload, onSelect: () => actions.onExport(node) },
           rename,

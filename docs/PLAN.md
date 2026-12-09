@@ -21,7 +21,7 @@
 - Script access to environment, global and collection variables
 - Not planned for now: `pm.variables`, `pm.sendRequest`, console Network section
 
-## M4: Runner (next)
+## M4: Runner (done)
 - Run collection or folder in order
 - Data file import (CSV or JSON): one iteration per row, row values as variables
 - Delay between requests, stop on failure option

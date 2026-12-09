@@ -1,16 +1,16 @@
 # Curlio: Progress
 
-Last updated: 2026-12-08 (M3 built and saved)
+Last updated: 2026-12-09 (M4 built and tested)
 
 ## START HERE (handoff for next session)
 
-**Current state:** M1, M2 and M3 are built. Collection, folder and request scripts run in a QuickJS sandbox with the `curlIO` API (environment, globals, collection variables, response, test, expect), with test results and a Postman-style console. Sidebar row actions are a context menu. Details are in the "M3" sections near the end.
+**Current state:** M1 to M4 are built (M4 runner: see the last section). Collection, folder and request scripts run in a QuickJS sandbox with the `curlIO` API (environment, globals, collection variables, response, test, expect), with test results and a Postman-style console. Sidebar row actions are a context menu. Details are in the "M3" sections near the end.
 
-**Git:** branch `feat/m3-scripts` (not pushed, not merged to `master`). `47112c7` holds M3 steps 1-3, `3dc3ca1` the rest of M3 and the context menu.
+**Git:** branch `feat/m4-runner`, cut from `feat/m3-scripts` (neither pushed nor merged to `master`).
 
 **Release build (2026-12-08):** `npm run tauri build` makes `Curlio_0.1.0_x64` MSI and NSIS installers (about 3-4 MB) in `src-tauri/target/release/bundle/`. In the built app a test script and `console.log` ran with no CSP errors, after adding `font-src 'self' data:` (small fonts are inlined by Vite and were blocked). The installers themselves were not run.
 
-**Next task:** M4, the runner (`docs/PLAN.md`).
+**Next task:** M5, polish (`docs/PLAN.md`).
 
 **Not tried in the app:** a failing folder script, the Export menu item, a failed request and header masking in the console, a real Postman export through the Import dialog, each context menu action.
 
@@ -224,3 +224,15 @@ Found, not fixed:
 - Sidebar row actions are a context menu (right-click or the ⋯ button, `components/ContextMenu.tsx`). Scripts are edited from its Scripts item (`components/FolderScriptsDialog.tsx`)
 - Order for pre-request and tests: collection, folders (outer to inner), request. A pre-request failure stops the send. Unsaved requests have no inherited scripts
 - Curlio export/import and Postman import carry them
+
+## M4: Runner (2026-12-09)
+
+- Top bar Runner view (`components/RunnerView.tsx`), also opened from a collection or folder's context menu (Run). Pick a collection or folder, optional data file, delay, stop-on-first-failure, Run / Stop
+- Engine in `src/runner/engine.ts`: runs the saved requests under the target in sidebar order (folders first), once per data row. Same steps as Send: collection/folder/request pre scripts, variables, OAuth, send, tests. Variable changes made by scripts are saved to disk, as in Send. Request tabs are not touched
+- Data file (`runner/dataFile.ts`, Rust `read_data_file`, .csv or .json, max 20 MB): CSV has a header row (quotes, "" escapes, BOM, CRLF handled); JSON is an array of objects. Row values are strings and win over environment, collection and global variables; scripts read them with `curlIO.iterationData.get/has` (read-only)
+- Results: per iteration, per request: PASS/FAIL/ERROR, status, time, tests; click a row for URL, error and tests. A request is FAIL when a test fails, ERROR when it did not complete or a script threw. Script `console.log` goes to the app console
+- Report export: JSON (`curlio-run-report`, version 1) via the save dialog. It keeps URLs with `{{placeholders}}` and no response bodies or headers, so no variable value or secret is exported
+- OAuth tokens are fetched once per run per client and reused
+- Tested in the running app (MCP bridge, local server, CSV with a quoted comma): no data, 3-row data, delay, stop on failure, Stop, test failure, missing variable, collection variable written by a script, report export, folder menu. CSV/JSON parser edge cases run in Node
+- Not tested: JSON data file in the app (same code path as CSV after parsing), OAuth in a run, binary/multipart file bodies in a run, a very large run (results are kept in memory), the report after the placeholder-URL change was not re-exported
+- Known limits: Stop and cancel take effect between requests (a long delay finishes first); scripts run on the UI thread; the runner has no folder-level "skip this request" and no custom order

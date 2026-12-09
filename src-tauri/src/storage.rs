@@ -156,6 +156,21 @@ pub fn read_import_file(path: String) -> Result<String, String> {
     fs::read_to_string(p).map_err(|e| format!("Cannot read file: {e}"))
 }
 
+/// Reads a runner data file the user picked in the open dialog. Only `.csv` or `.json`, at most 20 MB.
+#[tauri::command]
+pub fn read_data_file(path: String) -> Result<String, String> {
+    let p = Path::new(&path);
+    let ext = p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase());
+    if !matches!(ext.as_deref(), Some("csv") | Some("json")) {
+        return Err("Pick a .csv or .json file".into());
+    }
+    let len = fs::metadata(p).map_err(|e| format!("Cannot read file: {e}"))?.len();
+    if len > 20 * 1024 * 1024 {
+        return Err("File is larger than 20 MB".into());
+    }
+    fs::read_to_string(p).map_err(|e| format!("Cannot read file: {e}"))
+}
+
 /// Writes a request file atomically (temp file + rename). Creates parent folders.
 #[tauri::command]
 pub fn write_request(app: AppHandle, path: String, mut data: Value) -> Result<(), String> {
