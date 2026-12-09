@@ -2,6 +2,8 @@
 name = "curlio"
 version = "0.1.0"
 description = "Lightweight offline API client"
+authors = ["Raj Hirani"]
+repository = "https://github.com/RajHirani/curlIO"
 edition = "2021"
 
 [lib]

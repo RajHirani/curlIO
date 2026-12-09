@@ -242,3 +242,13 @@ Found, not fixed:
 - Theme preference is System / Light / Dark (default System, follows the OS live); the top bar button cycles them. Stored in `localStorage` (`curlio-theme`)
 - New shortcuts (Ctrl or Cmd): L focus URL, Tab / Shift+Tab next/previous tab, 1/2/3 switch view, ` toggle console, / shortcuts list (`components/ShortcutsDialog.tsx`, also a keyboard button in the top bar)
 - Checked: `tsc --noEmit` passes. Not yet tried in the running app (Ctrl+Tab may be intercepted by the webview)
+
+## M5 step 2: CI and release pipeline (2026-12-09)
+
+- `.github/workflows/ci.yml`: on PRs and pushes to master, `npm run build` (tsc + vite) and `cargo check --locked`
+- `.github/workflows/release.yml`: tag `vX.Y.Z` (or manual run) builds Windows x64, macOS arm64 and x64, Linux x64. Files: MSI, NSIS setup, `-portable.zip` (Windows exe, macOS .app), DMG, AppImage, deb, rpm. Names carry the version
+- Version comes from `tauri.conf.json`; the job fails if `package.json`, `Cargo.toml` or the tag differ
+- A release is created as a draft. Re-running for the same version uploads with `--clobber`, replacing the files. Manual run only publishes files when "publish" is ticked. To make a release public, click Publish on GitHub after review
+- Builds are unsigned; the release notes explain the SmartScreen / Gatekeeper workaround. Signing and auto-update are later
+- Metadata: publisher "RajHirani" (placeholder, change if needed), descriptions, homepage = repo URL until a GitHub Pages site exists. No license chosen yet
+- Not run yet: workflows have only been YAML-parsed; first run will show any problems (WiX download on Windows, rpm bundling, macOS x64 cross-build)
