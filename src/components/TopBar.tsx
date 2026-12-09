@@ -12,9 +12,11 @@ interface Props {
   view: "requests" | "environments" | "runner";
   onChangeView: (v: "requests" | "environments" | "runner") => void;
   onImport: () => void;
+  /** Requests in the runner bucket. */
+  runnerCount: number;
 }
 
-export function TopBar({ theme, onToggleTheme, environments, activeEnv, onSelectEnv, view, onChangeView, onImport }: Props) {
+export function TopBar({ theme, onToggleTheme, environments, activeEnv, onSelectEnv, view, onChangeView, onImport, runnerCount }: Props) {
   return (
     <header className="topbar">
       <div className="brand">
@@ -32,7 +34,7 @@ export function TopBar({ theme, onToggleTheme, environments, activeEnv, onSelect
         </button>
         <button className={view === "runner" ? "active" : ""} onClick={() => onChangeView("runner")}>
           <Icon icon={faPlay} />
-          Runner
+          Runner{runnerCount > 0 ? ` (${runnerCount})` : ""}
         </button>
         <button onClick={onImport}><Icon icon={faFileImport} />Import</button>
       </nav>

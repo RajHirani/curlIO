@@ -6,21 +6,17 @@ import { fetchOAuthToken, oauthProblem, tokenExpired } from "../oauth";
 import { applyChanges } from "../scripting/applyChanges";
 import type { LogEntry, TestResult, VarStore } from "../scripting/sandbox";
 import { runScript } from "../scripting/runScript";
-import { api, fromFile, type TreeNode } from "../storage";
+import { api, fromFile } from "../storage";
 import type { Scripts, SendResponse } from "../types";
 import { mergeVars, resolveDraft, unresolved, type VarMap } from "../variables";
 import type { DataRow } from "./dataFile";
 
 /** A request the runner will send, in run order. */
 export interface RunItem {
+  /** Unique per bucket row, so the same request can be added twice. */
+  id: string;
   path: string;
   name: string;
-}
-
-/** Saved requests under a collection or folder, in tree order (depth first). */
-export function collectRequests(node: TreeNode): RunItem[] {
-  if (node.kind === "request") return [{ path: node.path, name: node.name }];
-  return node.children.flatMap(collectRequests);
 }
 
 export interface RunOptions {
@@ -37,6 +33,7 @@ export type ItemStatus = "passed" | "failed" | "error";
 
 export interface ItemResult {
   iteration: number;
+  id: string;
   path: string;
   name: string;
   method: string;
@@ -48,6 +45,9 @@ export interface ItemResult {
   /** Why the request did not complete or a script failed; null when all is well. */
   error: string | null;
   response: { status: number; statusText: string; timeMs: number; sizeBytes: number } | null;
+  /** What was sent and received. Shown on screen only; never written to the report, as it can hold secrets. */
+  sent: { headers: [string, string][]; body: string } | null;
+  received: { headers: [string, string][]; body: string } | null;
   tests: TestResult[];
 }
 
@@ -105,8 +105,8 @@ async function runOne(
   tokens: Map<string, { accessToken: string; tokenType: string; expiresAt: number | null }>,
 ): Promise<ItemResult> {
   const base: ItemResult = {
-    iteration, path: item.path, name: item.name, method: "", url: "", sentUrl: null,
-    status: "error", error: null, response: null, tests: [],
+    iteration, id: item.id, path: item.path, name: item.name, method: "", url: "", sentUrl: null,
+    status: "error", error: null, response: null, sent: null, received: null, tests: [],
   };
   const fail = (error: string): ItemResult => ({ ...base, status: "error", error });
   const collection = item.path.split("/")[0];
@@ -186,6 +186,10 @@ async function runOne(
 
     const req = buildRequest(resolveDraft(d, vars));
     base.sentUrl = req.url;
+    base.sent = {
+      headers: req.headers.map((h) => [h.name, h.value]),
+      body: describeBody(req.body),
+    };
     let res: SendResponse;
     try {
       res = await invoke<SendResponse>("send_request", { req });
@@ -193,6 +197,8 @@ async function runOne(
       return fail(errText(e));
     }
     base.response = { status: res.status, statusText: res.status_text, timeMs: res.time_ms, sizeBytes: res.size_bytes };
+
+    base.received = { headers: res.headers, body: res.body };
 
     // Every level's tests run, even after one of them fails.
     const tests: TestResult[] = [];
@@ -212,6 +218,20 @@ async function runOne(
   } catch (e) {
     return fail(errText(e));
   }
+}
+
+interface BodyLike {
+  type: string;
+  text?: string;
+  path?: string;
+  fields?: { name: string; value: string; kind?: string; path?: string }[];
+}
+
+function describeBody(body: BodyLike | null): string {
+  if (!body) return "";
+  if (body.type === "raw") return body.text ?? "";
+  if (body.type === "binary") return `[file] ${body.path ?? ""}`;
+  return (body.fields ?? []).map((f) => `${f.name}: ${f.kind === "file" ? `[file] ${f.path}` : f.value}`).join("\n");
 }
 
 /** Totals for the header and the report. */

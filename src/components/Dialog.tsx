@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 export interface ShellProps {
   wide?: boolean;
+  /** Extra class on the dialog box. */
+  className?: string;
   /** Hides the Cancel button (for messages that only need OK). */
   hideCancel?: boolean;
   title: string;
@@ -15,7 +17,7 @@ export interface ShellProps {
   children: ReactNode;
 }
 
-export function Shell({ wide, hideCancel, title, confirmLabel, danger, disabled, error, busy, onConfirm, onClose, children }: ShellProps) {
+export function Shell({ wide, className, hideCancel, title, confirmLabel, danger, disabled, error, busy, onConfirm, onClose, children }: ShellProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -25,7 +27,7 @@ export function Shell({ wide, hideCancel, title, confirmLabel, danger, disabled,
   return (
     <div className="dialog-backdrop" onMouseDown={onClose}>
       <form
-        className={`dialog${wide ? " wide" : ""}`}
+        className={`dialog${wide ? " wide" : ""}${className ? ` ${className}` : ""}`}
         role="dialog"
         aria-label={title}
         onMouseDown={(e) => e.stopPropagation()}

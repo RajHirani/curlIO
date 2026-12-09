@@ -1,82 +1,80 @@
+import { faArrowLeft, faRotateRight, faStop } from "@fortawesome/free-solid-svg-icons";
 import { invoke } from "@tauri-apps/api/core";
-import { open as openFileDialog, save } from "@tauri-apps/plugin-dialog";
+import { save } from "@tauri-apps/plugin-dialog";
 import { useMemo, useRef, useState } from "react";
-import { parseDataFile, type DataSet } from "../runner/dataFile";
-import { collectRequests, runItems, summarize, type ItemResult, type RunHooks } from "../runner/engine";
+import { AddRequestsDialog } from "./AddRequestsDialog";
+import { Icon } from "./Icon";
+import { RunnerReport } from "./RunnerReport";
+import { RunnerSetup, type DataFile } from "./RunnerSetup";
+import { describeBucket, requestPaths, type BucketItem } from "../runner/bucket";
+import { buildReport, statusClass, type RunInfo } from "../runner/report";
+import { runItems, summarize, type ItemResult, type RunHooks } from "../runner/engine";
+import { formatJson } from "../json";
 import { sanitizeName, type TreeNode } from "../storage";
 
 interface Props {
   tree: TreeNode[];
   activeEnv: string;
   visible: boolean;
-  /** Folder or collection path chosen from the sidebar menu. */
-  target: string;
-  onTarget: (path: string) => void;
+  /** The runner bucket. It lives in memory only and is gone when the app closes. */
+  bucket: BucketItem[];
+  onBucket: (update: (items: BucketItem[]) => BucketItem[]) => void;
   onScript: RunHooks["onScript"];
   onVarsChanged: () => void;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-function folders(nodes: TreeNode[], depth = 0): { node: TreeNode; label: string }[] {
-  return nodes
-    .filter((n) => n.kind === "folder")
-    .flatMap((n) => [{ node: n, label: `${"\u00a0\u00a0".repeat(depth)}${n.name}` }, ...folders(n.children, depth + 1)]);
-}
+const headerText = (h: [string, string][]) => h.map(([k, v]) => `${k}: ${v}`).join("\n");
 
-const findNode = (nodes: TreeNode[], path: string): TreeNode | null => {
-  for (const n of nodes) {
-    if (n.path === path) return n;
-    const hit = findNode(n.children, path);
-    if (hit) return hit;
-  }
-  return null;
-};
+function Section({ title, headers, body }: { title: string; headers: [string, string][]; body: string }) {
+  return (
+    <div className="run-section">
+      <div className="run-section-title">{title}</div>
+      <div className="run-label">Headers</div>
+      <pre className="run-pre">{headers.length ? headerText(headers) : "(none)"}</pre>
+      <div className="run-label">Body</div>
+      <pre className="run-pre">{body ? formatJson(body) : "(empty)"}</pre>
+    </div>
+  );
+}
 
 type Phase = "idle" | "running" | "done" | "stopped" | "failed";
 
-export function RunnerView({ tree, activeEnv, visible, target, onTarget, onScript, onVarsChanged }: Props) {
-  const options = useMemo(() => folders(tree), [tree]);
-  const node = findNode(tree, target);
-  const items = useMemo(() => (node ? collectRequests(node) : []), [node]);
-
-  const [data, setData] = useState<(DataSet & { name: string }) | null>(null);
+export function RunnerView({ tree, activeEnv, visible, bucket, onBucket, onScript, onVarsChanged }: Props) {
+  const [page, setPage] = useState<"setup" | "run">("setup");
+  const [adding, setAdding] = useState(false);
+  const [data, setData] = useState<DataFile | null>(null);
   const [delay, setDelay] = useState("0");
   const [stopOnFailure, setStopOnFailure] = useState(false);
+  const missing = useMemo(() => {
+    const exists = requestPaths(tree);
+    return new Set(bucket.filter((b) => !exists.has(b.path)).map((b) => b.path));
+  }, [tree, bucket]);
   const [results, setResults] = useState<ItemResult[]>([]);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const cancel = useRef(false);
   /** What the shown results were run with, for the report. */
-  const [ran, setRan] = useState<{ target: string; environment: string; iterations: number; at: number } | null>(null);
+  const [ran, setRan] = useState<RunInfo | null>(null);
+  const [tab, setTab] = useState<"results" | "report">("results");
 
   const running = phase === "running";
   const iterations = data ? data.rows.length : 1;
   const delayMs = Math.max(0, Math.floor(Number(delay) || 0));
 
-  const pickData = async () => {
-    try {
-      const path = await openFileDialog({ multiple: false, filters: [{ name: "Data file", extensions: ["csv", "json"] }] });
-      if (typeof path !== "string") return;
-      const name = path.split(/[\\/]/).pop() ?? path;
-      const set = parseDataFile(name, await invoke<string>("read_data_file", { path }));
-      if (!set.rows.length) throw new Error("The data file has no rows");
-      setData({ ...set, name });
-      setError(null);
-    } catch (e) {
-      setError(errText(e));
-    }
-  };
-
   const run = async () => {
-    if (!node || !items.length || running) return;
+    if (!bucket.length || missing.size || running) return;
+    const items = bucket.map((b) => ({ id: b.id, path: b.path, name: b.name }));
     cancel.current = false;
+    setPage("run");
     setResults([]);
     setOpen(new Set());
     setError(null);
     setPhase("running");
-    setRan({ target: node.path, environment: activeEnv, iterations, at: Date.now() });
+    setTab("results");
+    setRan({ target: describeBucket(bucket), requests: bucket.map((b) => b.path), environment: activeEnv, iterations, at: Date.now() });
     try {
       const { stopped } = await runItems(
         { items, rows: data?.rows ?? null, delayMs, stopOnFailure, environment: activeEnv },
@@ -88,6 +86,7 @@ export function RunnerView({ tree, activeEnv, visible, target, onTarget, onScrip
         },
       );
       setPhase(stopped ? "stopped" : "done");
+      setTab("report");
     } catch (e) {
       setError(errText(e));
       setPhase("failed");
@@ -100,41 +99,24 @@ export function RunnerView({ tree, activeEnv, visible, target, onTarget, onScrip
     try {
       const file = await save({
         title: "Export run report",
-        defaultPath: `${sanitizeName(ran.target.replace(/\//g, " - ")) || "run"} report.json`,
+        defaultPath: `${sanitizeName(ran.target) || "run"} report.json`,
         filters: [{ name: "JSON", extensions: ["json"] }],
       });
       if (!file) return;
-      // Responses are not included, only what the run itself measured.
-      const report = {
-        format: "curlio-run-report",
-        version: 1,
-        target: ran.target,
-        environment: ran.environment || null,
-        startedAt: new Date(ran.at).toISOString(),
-        iterations: ran.iterations,
-        dataFile: data?.name ?? null,
-        delayMs,
-        stopOnFailure,
-        summary: totals,
-        results: results.map((r) => ({
-          iteration: r.iteration,
-          request: r.path,
-          method: r.method,
-          url: r.url,
-          status: r.status,
-          responseStatus: r.response?.status ?? null,
-          timeMs: r.response?.timeMs ?? null,
-          sizeBytes: r.response?.sizeBytes ?? null,
-          error: r.error,
-          tests: r.tests,
-        })),
-      };
+      const report = buildReport(ran, results, { dataFile: data?.name ?? null, delayMs, stopOnFailure });
       await invoke("write_export_file", { path: file, contents: JSON.stringify(report, null, 2) });
       setError(null);
     } catch (e) {
       setError(`Export failed: ${errText(e)}`);
     }
   };
+
+  const move = (i: number, by: -1 | 1) =>
+    onBucket((items) => {
+      const next = [...items];
+      [next[i], next[i + by]] = [next[i + by], next[i]];
+      return next;
+    });
 
   const toggle = (key: string) =>
     setOpen((s) => {
@@ -150,69 +132,46 @@ export function RunnerView({ tree, activeEnv, visible, target, onTarget, onScrip
   }, [results]);
 
   return (
-    <section className="runner-view" style={visible ? undefined : { display: "none" }}>
-      <div className="runner-config">
-        <h2>Runner</h2>
-        <label className="field">
-          Collection or folder
-          <select value={target} onChange={(e) => onTarget(e.target.value)} disabled={running}>
-            <option value="">Choose…</option>
-            {options.map(({ node: n, label }) => (
-              <option key={n.path} value={n.path}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {node && <div className="runner-note">{items.length} request{items.length === 1 ? "" : "s"}, in sidebar order</div>}
-        <div className="field">
-          Data file (CSV or JSON)
-          {data ? (
-            <div className="runner-data">
-              <strong title={data.name}>{data.name}</strong>
-              <span>
-                {data.rows.length} row{data.rows.length === 1 ? "" : "s"}: {data.columns.join(", ")}
-              </span>
-              <button type="button" className="secondary" onClick={() => setData(null)} disabled={running}>
-                Remove
-              </button>
-            </div>
+    <div className="runner-wrap" style={visible ? undefined : { display: "none" }}>
+      {page === "setup" && (
+        <RunnerSetup
+          bucket={bucket}
+          missing={missing}
+          activeEnv={activeEnv}
+          data={data}
+          delay={delay}
+          stopOnFailure={stopOnFailure}
+          onData={setData}
+          onDelay={setDelay}
+          onStopOnFailure={setStopOnFailure}
+          onMove={move}
+          onRemove={(id) => onBucket((items) => items.filter((b) => b.id !== id))}
+          onClear={() => onBucket(() => [])}
+          onAddMore={() => setAdding(true)}
+          onRun={run}
+        />
+      )}
+      {adding && <AddRequestsDialog tree={tree} inBucket={new Set(bucket.map((b) => b.path))} onAdd={(added) => onBucket((items) => [...items, ...added])} onClose={() => setAdding(false)} />}
+
+      {page === "run" && (
+      <section className="runner-run">
+        <div className="runner-actions">
+          <button className="secondary" onClick={() => setPage("setup")} disabled={running}>
+            <Icon icon={faArrowLeft} /> New run
+          </button>
+          {running ? (
+            <button className="danger" onClick={() => (cancel.current = true)}>
+              <Icon icon={faStop} /> Stop
+            </button>
           ) : (
-            <button type="button" className="secondary" onClick={pickData} disabled={running}>
-              Choose a file…
+            <button className="secondary" onClick={run} disabled={!bucket.length || missing.size > 0}>
+              <Icon icon={faRotateRight} /> Run again
             </button>
           )}
+          {error && <span className="error-text">{error}</span>}
         </div>
-        <label className="field">
-          Delay between requests (ms)
-          <input type="number" min={0} value={delay} onChange={(e) => setDelay(e.target.value)} disabled={running} />
-        </label>
-        <label className="runner-check">
-          <input type="checkbox" checked={stopOnFailure} onChange={(e) => setStopOnFailure(e.target.checked)} disabled={running} />
-          Stop on the first failure
-        </label>
-        <div className="runner-note">
-          Environment: {activeEnv || "none"}. {iterations} iteration{iterations === 1 ? "" : "s"}. Variables set by scripts are saved.
-        </div>
-        {running ? (
-          <button className="danger" onClick={() => (cancel.current = true)}>
-            Stop
-          </button>
-        ) : (
-          <button className="primary" onClick={run} disabled={!node || !items.length}>
-            Run
-          </button>
-        )}
-        {error && <div className="error-text">{error}</div>}
-      </div>
-
-      <div className="runner-results">
-        {!ran ? (
-          <div className="empty">
-            <strong>No run yet</strong>
-            <span>Pick a collection or folder, then press Run.</span>
-          </div>
-        ) : (
+        <div className="runner-results">
+          {ran && (
           <>
             <div className="runner-summary">
               <span className={`run-phase ${phase}`}>
@@ -224,12 +183,26 @@ export function RunnerView({ tree, activeEnv, visible, target, onTarget, onScrip
                 Tests: <span className="good">{totals.testsPassed} passed</span>,{" "}
                 <span className={totals.testsFailed ? "bad" : ""}>{totals.testsFailed} failed</span>
               </span>
-              <span className="spacer" />
-              <button className="secondary" onClick={exportReport} disabled={running || !results.length}>
-                Export report
-              </button>
             </div>
-            <div className="runner-list">
+            <div className="runner-tabs">
+              <button className={tab === "results" ? "active" : ""} onClick={() => setTab("results")}>Results</button>
+              <button className={tab === "report" ? "active" : ""} onClick={() => setTab("report")}>Report</button>
+            </div>
+            {ran && (
+              <div className="runner-list" style={tab === "report" ? undefined : { display: "none" }}>
+                <RunnerReport
+                  report={buildReport(ran, results, { dataFile: data?.name ?? null, delayMs, stopOnFailure })}
+                  results={results}
+                  running={running}
+                  onExport={exportReport}
+                  onOpen={(key) => {
+                    setOpen((o) => new Set(o).add(key));
+                    setTab("results");
+                  }}
+                />
+              </div>
+            )}
+            <div className="runner-list" style={tab === "results" ? undefined : { display: "none" }}>
               {byIteration.map(([n, rows]) => (
                 <div key={n}>
                   {(data || byIteration.length > 1) && (
@@ -239,7 +212,7 @@ export function RunnerView({ tree, activeEnv, visible, target, onTarget, onScrip
                     </div>
                   )}
                   {rows.map((r) => {
-                    const key = `${r.iteration}:${r.path}`;
+                    const key = `${r.iteration}:${r.id}`;
                     const passedTests = r.tests.filter((t) => t.passed).length;
                     const expanded = open.has(key);
                     return (
@@ -256,7 +229,13 @@ export function RunnerView({ tree, activeEnv, visible, target, onTarget, onScrip
                           </span>
                           <span className="run-name">{r.name}</span>
                           <span className="run-meta">{r.method}</span>
-                          <span className="run-meta">{r.response ? `${r.response.status} ${r.response.statusText}` : "no response"}</span>
+                          {r.response ? (
+                            <span className={`status-chip ${statusClass(r.response.status)}`}>
+                              {r.response.status} {r.response.statusText}
+                            </span>
+                          ) : (
+                            <span className="status-chip s-5xx">no response</span>
+                          )}
                           <span className="run-meta">{r.response ? `${r.response.timeMs} ms` : ""}</span>
                           <span className="run-meta">{r.tests.length ? `${passedTests}/${r.tests.length} tests` : ""}</span>
                         </div>
@@ -264,6 +243,8 @@ export function RunnerView({ tree, activeEnv, visible, target, onTarget, onScrip
                           <div className="run-detail">
                             <div className="run-url">{r.sentUrl ?? r.url}</div>
                             {r.error && <div className="test-error">{r.error}</div>}
+                            {r.sent && <Section title="Request" headers={r.sent.headers} body={r.sent.body} />}
+                            {r.received && <Section title="Response" headers={r.received.headers} body={r.received.body} />}
                             {r.tests.length ? (
                               <ul className="test-list">
                                 {r.tests.map((t, i) => (
@@ -286,8 +267,10 @@ export function RunnerView({ tree, activeEnv, visible, target, onTarget, onScrip
               ))}
             </div>
           </>
-        )}
-      </div>
-    </section>
+          )}
+        </div>
+      </section>
+      )}
+    </div>
   );
 }

@@ -16,7 +16,7 @@ interface Actions {
   onDelete: (node: TreeNode) => void;
   onExport: (node: TreeNode) => void;
   onScripts: (node: TreeNode) => void;
-  onRun: (node: TreeNode) => void;
+  onAddToRunner: (node: TreeNode) => void;
 }
 
 function filterTree(nodes: TreeNode[], q: string): TreeNode[] {
@@ -97,11 +97,11 @@ function Node({
   const remove = { label: "Delete", icon: faTrash, onSelect: () => actions.onDelete(node), danger: true };
   const menu = useRowMenu(
     node.kind === "request"
-      ? [rename, remove]
+      ? [{ label: "Add to runner", icon: faPlay, onSelect: () => actions.onAddToRunner(node) }, rename, remove]
       : [
           { label: "New request", icon: faPlus, onSelect: () => actions.onNewRequest(node.path) },
           { label: "New folder", icon: faFolderPlus, onSelect: () => actions.onNewFolder(node.path) },
-          { label: "Run", icon: faPlay, onSelect: () => actions.onRun(node) },
+          { label: "Add to runner", icon: faPlay, onSelect: () => actions.onAddToRunner(node) },
           { label: "Scripts", icon: faCode, onSelect: () => actions.onScripts(node) },
           { label: "Export", icon: faDownload, onSelect: () => actions.onExport(node) },
           rename,
