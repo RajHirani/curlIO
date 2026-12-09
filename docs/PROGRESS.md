@@ -252,3 +252,11 @@ Found, not fixed:
 - Builds are unsigned; the release notes explain the SmartScreen / Gatekeeper workaround. Signing and auto-update are later
 - Metadata: publisher "RajHirani" (placeholder, change if needed), descriptions, homepage = repo URL until a GitHub Pages site exists. No license chosen yet
 - Not run yet: workflows have only been YAML-parsed; first run will show any problems (WiX download on Windows, rpm bundling, macOS x64 cross-build)
+
+## M5 step 3: website (2026-12-09)
+
+- `site/`: static page (no build step, fonts bundled, light/dark by OS): intro, features, download, first-launch notes for unsigned builds. `main.js` reads the latest GitHub release and lists installers per OS (highlights the visitor's OS); falls back to the releases page link. Draft releases are not visible to it, so it works once a release is published
+- `.github/workflows/pages.yml` deploys `site/` to GitHub Pages on pushes to master that touch `site/`. One-time setup: repo Settings > Pages > Source = "GitHub Actions". URL will be https://rajhirani.github.io/curlIO/ (app homepage metadata now points there)
+- Not done: screenshots, not previewed in a browser, Pages not enabled yet
+
+- Release workflow: manual runs have Windows / macOS / Linux check boxes (all on by default); only the ticked platforms build, at least one is required. Tag pushes always build all. Publishing a partial build replaces only the files it built. The platform-selection script was tested locally; the workflow has not run on GitHub

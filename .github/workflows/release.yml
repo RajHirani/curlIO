@@ -13,6 +13,18 @@ on:
         description: Upload the build to the GitHub Release for this version
         type: boolean
         default: false
+      windows:
+        description: Build Windows
+        type: boolean
+        default: true
+      macos:
+        description: Build macOS (Apple Silicon and Intel)
+        type: boolean
+        default: true
+      linux:
+        description: Build Linux
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -22,6 +34,7 @@ jobs:
     runs-on: ubuntu-22.04
     outputs:
       version: ${{ steps.v.outputs.version }}
+      matrix: ${{ steps.m.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
       - id: v
@@ -37,28 +50,31 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match version $version"; exit 1
           fi
 
+      - id: m
+        name: Choose platforms
+        env:
+          # Tag pushes have no inputs: build everything. Manual runs follow the check boxes.
+          WINDOWS: ${{ github.event_name == 'push' || inputs.windows }}
+          MACOS: ${{ github.event_name == 'push' || inputs.macos }}
+          LINUX: ${{ github.event_name == 'push' || inputs.linux }}
+        run: |
+          node -e '
+            const all = [
+              ["WINDOWS", { name: "windows-x64", os: "windows-latest", args: "", rust_target: "" }],
+              ["MACOS", { name: "macos-arm64", os: "macos-latest", args: "--target aarch64-apple-darwin", rust_target: "aarch64-apple-darwin" }],
+              ["MACOS", { name: "macos-x64", os: "macos-latest", args: "--target x86_64-apple-darwin", rust_target: "x86_64-apple-darwin" }],
+              ["LINUX", { name: "linux-x64", os: "ubuntu-22.04", args: "", rust_target: "" }],
+            ];
+            const include = all.filter(([k]) => process.env[k] === "true").map(([, v]) => v);
+            if (!include.length) { console.log("::error::Select at least one platform"); process.exit(1); }
+            require("fs").appendFileSync(process.env.GITHUB_OUTPUT, "matrix=" + JSON.stringify({ include }) + "\n");
+          '
+
   build:
     needs: version
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - name: windows-x64
-            os: windows-latest
-            args: ""
-            rust_target: ""
-          - name: macos-arm64
-            os: macos-latest
-            args: --target aarch64-apple-darwin
-            rust_target: aarch64-apple-darwin
-          - name: macos-x64
-            os: macos-latest
-            args: --target x86_64-apple-darwin
-            rust_target: x86_64-apple-darwin
-          - name: linux-x64
-            os: ubuntu-22.04
-            args: ""
-            rust_target: ""
+      matrix: ${{ fromJSON(needs.version.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     env:
       VERSION: ${{ needs.version.outputs.version }}

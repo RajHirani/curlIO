@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Curlio: a lightweight, offline API client</title>
+  <meta name="description" content="Curlio is a small, fast, offline API client for Windows, macOS and Linux. No login, no ads, no telemetry." />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="#top"><img src="logo.svg" width="28" height="28" alt="" />Curlio</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#download">Download</a>
+      <a href="https://github.com/RajHirani/curlIO">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <h1>An API client that stays out of your way.</h1>
+      <p class="lead">Curlio is a small, fast desktop app for building, sending and testing HTTP requests. It works fully offline. No login, no ads, no telemetry, no cloud.</p>
+      <div class="cta">
+        <a class="btn primary" id="hero-download" href="#download">Download</a>
+        <a class="btn" href="https://github.com/RajHirani/curlIO">View on GitHub</a>
+      </div>
+      <p class="muted small" id="hero-note">Windows, macOS and Linux</p>
+    </section>
+
+    <section id="features">
+      <h2>What you get</h2>
+      <div class="grid">
+        <article>
+          <h3>Requests</h3>
+          <p>All methods, params, headers, and JSON, form, multipart, raw or binary bodies. Bearer, Basic, API key and OAuth2 auth. Pretty or raw responses with headers, time and size, plus local history.</p>
+        </article>
+        <article>
+          <h3>Environments</h3>
+          <p>Global, collection and environment variables with <code>{{var}}</code>, and a quick switcher. Secrets live in your OS keychain and are never exported.</p>
+        </article>
+        <article>
+          <h3>Scripts and tests</h3>
+          <p>Pre-request and test scripts at collection, folder and request level, in a sandboxed JavaScript engine with the <code>curlIO</code> API. A console panel shows logs and requests.</p>
+        </article>
+        <article>
+          <h3>Runner</h3>
+          <p>Run a collection or folder in order, with a CSV or JSON data file (one iteration per row), delays, stop on failure, pass/fail results and an exportable report.</p>
+        </article>
+        <article>
+          <h3>Import and export</h3>
+          <p>Import Postman v2.1 collections and environments, OpenAPI 3 and cURL. Export in Curlio's own format, Postman v2.1 or cURL.</p>
+        </article>
+        <article>
+          <h3>Your files, your folders</h3>
+          <p>Every request is a plain JSON file and every collection is a folder, so it works well with git. Small install, fast startup, light and dark themes.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="download">
+      <h2>Download</h2>
+      <p class="muted" id="dl-version">Looking up the latest version…</p>
+      <div class="grid dl" id="dl-grid">
+        <article data-os="windows">
+          <h3>Windows</h3>
+          <p class="muted small">Windows 10 or 11, 64-bit</p>
+          <ul class="links" data-links="windows"></ul>
+        </article>
+        <article data-os="macos">
+          <h3>macOS</h3>
+          <p class="muted small">Apple Silicon and Intel</p>
+          <ul class="links" data-links="macos"></ul>
+        </article>
+        <article data-os="linux">
+          <h3>Linux</h3>
+          <p class="muted small">64-bit</p>
+          <ul class="links" data-links="linux"></ul>
+        </article>
+      </div>
+      <p class="small muted" id="dl-fallback" hidden>
+        Could not load the download list. Get the files from the
+        <a href="https://github.com/RajHirani/curlIO/releases/latest">releases page</a>.
+      </p>
+
+      <h3>First launch</h3>
+      <p>Early builds are not code-signed yet, so your system will ask for confirmation once.</p>
+      <ul class="notes">
+        <li><strong>Windows:</strong> SmartScreen says "unknown publisher". Choose <em>More info</em>, then <em>Run anyway</em>.</li>
+        <li><strong>macOS:</strong> right-click the app, choose <em>Open</em>, then confirm. If macOS says the app is damaged, run <code>xattr -cr /Applications/Curlio.app</code>.</li>
+        <li><strong>Linux:</strong> make the AppImage executable with <code>chmod +x</code>, then run it.</li>
+      </ul>
+      <p class="small muted">Files ending in <code>-portable.zip</code> need no installer: unzip and run. The AppImage is portable too.</p>
+    </section>
+  </main>
+
+  <footer>
+    <span>Curlio. No accounts, no analytics, no ads.</span>
+    <a href="https://github.com/RajHirani/curlIO">Source on GitHub</a>
+  </footer>
+
+  <script src="main.js"></script>
+</body>
+</html>
