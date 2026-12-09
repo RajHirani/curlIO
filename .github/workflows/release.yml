@@ -1,0 +1,148 @@
+name: Release
+
+# Push a tag like v0.1.0 to build all platforms and put the files in a draft GitHub Release.
+# Run manually from the Actions tab to build the files only; tick "publish" to also upload them
+# to the release for the version in tauri.conf.json (created as a draft if it does not exist).
+# Running again for the same version replaces the files in that release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Upload the build to the GitHub Release for this version
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          for f in package.json; do
+            [ "$(node -p "require('./$f').version")" = "$version" ] || { echo "::error::$f version differs from tauri.conf.json ($version)"; exit 1; }
+          done
+          cargo_v=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          [ "$cargo_v" = "$version" ] || { echo "::error::Cargo.toml version $cargo_v differs from tauri.conf.json ($version)"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version"; exit 1
+          fi
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            args: ""
+            rust_target: ""
+          - name: macos-arm64
+            os: macos-latest
+            args: --target aarch64-apple-darwin
+            rust_target: aarch64-apple-darwin
+          - name: macos-x64
+            os: macos-latest
+            args: --target x86_64-apple-darwin
+            rust_target: x86_64-apple-darwin
+          - name: linux-x64
+            os: ubuntu-22.04
+            args: ""
+            rust_target: ""
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.name }}
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - run: npm ci
+      - name: Build
+        run: npx tauri build ${{ matrix.args }}
+      - name: Collect files
+        shell: bash
+        run: |
+          out=release-files
+          mkdir -p "$out"
+          root=src-tauri/target
+          [ -n "${{ matrix.rust_target }}" ] && root="$root/${{ matrix.rust_target }}"
+          root="$root/release"
+          case "${{ matrix.name }}" in
+            windows-x64)
+              cp "$root"/bundle/msi/*.msi "$root"/bundle/nsis/*.exe "$out"/
+              # Portable: the bare executable (needs the WebView2 runtime, included in Windows 10/11)
+              (cd "$root" && 7z a -tzip "$GITHUB_WORKSPACE/$out/Curlio_${VERSION}_windows-x64-portable.zip" curlio.exe)
+              ;;
+            macos-*)
+              cp "$root"/bundle/dmg/*.dmg "$out"/
+              arch=$([ "${{ matrix.name }}" = macos-arm64 ] && echo aarch64 || echo x64)
+              ditto -c -k --keepParent "$root/bundle/macos/Curlio.app" "$out/Curlio_${VERSION}_macos-${arch}-portable.zip"
+              ;;
+            linux-x64)
+              cp "$root"/bundle/appimage/*.AppImage "$root"/bundle/deb/*.deb "$root"/bundle/rpm/*.rpm "$out"/
+              ;;
+          esac
+          ls -la "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: curlio-${{ matrix.name }}
+          path: release-files/*
+          if-no-files-found: error
+
+  release:
+    needs: [version, build]
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-22.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          pattern: curlio-*
+          merge-multiple: true
+      - name: Create or update the release
+        run: |
+          tag="v$VERSION"
+          cat > notes.md <<'NOTES'
+          Curlio is a lightweight, offline API client. No login, no ads, no telemetry.
+
+          **These builds are not code-signed yet.**
+          - Windows: SmartScreen shows "unknown publisher". Choose "More info", then "Run anyway".
+          - macOS: Gatekeeper blocks the first launch. Right-click the app, choose "Open", then confirm. If it says the app is damaged, run `xattr -cr /Applications/Curlio.app`.
+          - Linux: make the AppImage executable (`chmod +x`) before running it.
+
+          Files named `-portable.zip` need no installer: unzip and run. The AppImage is portable too.
+          NOTES
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag exists; replacing its files"
+          else
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Curlio $VERSION" --notes-file notes.md
+          fi
+          gh release upload "$tag" release-files/* --clobber

@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { invoke } from "@tauri-apps/api/core";
 import { AuthEditor } from "./components/AuthEditor";
 import { ConfirmDialog, InfoDialog, NameDialog } from "./components/Dialog";
+import { ShortcutsDialog } from "./components/ShortcutsDialog";
+import { THEME_ORDER, type ThemePref } from "./components/TopBar";
 import { importEnvironmentText } from "./importEnvironment";
 import { ImportDialog } from "./components/ImportDialog";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
@@ -15,10 +17,20 @@ import { ResponseViewer } from "./components/ResponseViewer";
 import { MethodBadge, Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { buildRequest } from "./buildRequest";
+import { requestLog } from "./requestLog";
 import { EnvironmentsView } from "./components/EnvironmentsView";
-import { envApi } from "./environments";
+import { envApi, type VarScope } from "./environments";
 import { mergeVars, resolveDraft, unresolved, type VarMap } from "./variables";
 import { BodyEditor } from "./components/BodyEditor";
+import { ScriptEditor } from "./components/ScriptEditor";
+import { FolderScriptsDialog } from "./components/FolderScriptsDialog";
+import { folderScriptsApi, parentFolders } from "./folderScripts";
+import { RunnerView } from "./components/RunnerView";
+import { bucketItems, type BucketItem } from "./runner/bucket";
+import { ConsolePanel, type ConsoleEntry } from "./components/ConsolePanel";
+import { applyChanges } from "./scripting/applyChanges";
+import { runScript } from "./scripting/runScript";
+import type { LogEntry, ScriptResponse, TestResult, VarStore } from "./scripting/sandbox";
 import { EmptyState } from "./components/EmptyState";
 import { fetchOAuthToken, oauthProblem, tokenExpired } from "./oauth";
 import { paramsFromUrl, urlFromParams } from "./urlParams";
@@ -38,7 +50,7 @@ import {
   type HistoryEntry,
   type TreeNode,
 } from "./storage";
-import { METHODS, type RequestDraft, type SendResponse } from "./types";
+import { METHODS, type Scripts, type RequestDraft, type SendResponse } from "./types";
 
 type Tab = "params" | "auth" | "headers" | "body" | "pre" | "tests";
 
@@ -63,6 +75,9 @@ interface ReqTab {
   response: SendResponse | null;
   error: string | null;
   loading: boolean;
+  /** A post-response script that failed; the response is still shown. */
+  scriptError: string | null;
+  tests: TestResult[];
 }
 
 let nextTabId = 1;
@@ -74,6 +89,8 @@ const makeTab = (draft: RequestDraft = emptyDraft(), path: string | null = null)
   response: null,
   error: null,
   loading: false,
+  scriptError: null,
+  tests: [],
 });
 
 const isDirty = (t: ReqTab) => snapshot(t.draft) !== t.saved;
@@ -84,6 +101,8 @@ const NO_DRAFT: RequestDraft = emptyDraft();
 const tabTitle = (t: ReqTab) => (t.path ? displayName(t.path) : t.draft.url.trim() || "Untitled request");
 const filled = (rows: RequestDraft["params"]) => rows.filter((r) => r.name.trim()).length;
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never;
+const errorLine = (text: string): LogEntry => ({ level: "error", args: [{ k: "str", v: text }] });
 
 export default function App() {
   const [tabs, setTabs] = useState<ReqTab[]>(() => [makeTab()]);
@@ -98,24 +117,39 @@ export default function App() {
   const [activeEnv, setActiveEnv] = useState("");
   const activeEnvRef = useRef(activeEnv);
   activeEnvRef.current = activeEnv;
-  const [view, setView] = useState<"requests" | "environments">("requests");
-  const [theme, setTheme] = useState<"light" | "dark">(() => {
+  const [view, setView] = useState<"requests" | "environments" | "runner">("requests");
+  /** Requests collected for the runner. Memory only, gone when the app closes. */
+  const [bucket, setBucket] = useState<BucketItem[]>([]);
+  /** Bumped when a script changes variables, so screens showing them reload. */
+  const [varsRevision, setVarsRevision] = useState(0);
+  /** Script output. Kept in memory only, never written to disk. */
+  const [consoleLog, setConsoleLog] = useState<ConsoleEntry[]>([]);
+  const [consoleOpen, setConsoleOpen] = useState(false);
+  const [theme, setTheme] = useState<ThemePref>(() => {
     try {
       const saved = localStorage.getItem("curlio-theme");
-      if (saved === "light" || saved === "dark") return saved;
+      if (saved === "light" || saved === "dark" || saved === "system") return saved;
     } catch {
       /* storage unavailable */
     }
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    return "system";
   });
 
+  // "system" follows the OS setting and reacts when it changes.
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      document.documentElement.dataset.theme = theme === "system" ? (mq.matches ? "dark" : "light") : theme;
+    };
+    apply();
     try {
       localStorage.setItem("curlio-theme", theme);
     } catch {
       /* storage unavailable */
     }
+    if (theme !== "system") return;
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
   }, [theme]);
 
   // `active` is null when every tab has been closed (the empty state is shown then).
@@ -449,6 +483,26 @@ export default function App() {
     );
   };
 
+  const editScripts = async (node: TreeNode) => {
+    try {
+      const initial = await folderScriptsApi.read(node.path);
+      setDialog(
+        <FolderScriptsDialog
+          title={`Scripts for ${node.path}`}
+          initial={initial}
+          onClose={closeDialog}
+          onSave={async (scripts) => {
+            const err = await guarded(() => folderScriptsApi.write(node.path, scripts));
+            if (!err) closeDialog();
+            return err;
+          }}
+        />,
+      );
+    } catch (e) {
+      setStorageError(errText(e));
+    }
+  };
+
   // ---- Import / export -----------------------------------------------------
 
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -563,14 +617,92 @@ export default function App() {
     return () => {
       stale = true;
     };
-  }, [activeCollection, activeEnv, view]);
+  }, [activeCollection, activeEnv, view, varsRevision]);
+
+  // ---- Console -------------------------------------------------------------
+
+  const addToConsole = (source: string, entries: DistributiveOmit<ConsoleEntry, "source">[]) =>
+    entries.length && setConsoleLog((l) => [...l, ...entries.map((e) => ({ ...e, source }))].slice(-500));
+  const logRequest = (source: string, request: ReturnType<typeof requestLog>) =>
+    addToConsole(source, [{ level: request.level, request }]);
+
+  // ---- Scripts -------------------------------------------------------------
+
+  /** Runs a script, saves its variable changes and shows its output. Returns an error message, or null. */
+  const execute = async (
+    tabId: number,
+    source: string,
+    script: string,
+    /** The request's collection folder; undefined for an unsaved request. */
+    collection: string | undefined,
+    response?: ScriptResponse,
+  ): Promise<string | null> => {
+    if (!script.trim()) return null;
+    try {
+      const stores: Record<VarStore, [VarScope, string] | null> = {
+        environment: activeEnv ? ["environment", activeEnv] : null,
+        globals: ["global", ""],
+        collectionVariables: collection ? ["collection", collection] : null,
+      };
+      const read = async (at: [VarScope, string] | null) =>
+        at ? mergeVars(await envApi.read(...at)) : null;
+      const { changes, logs, tests, error } = await runScript({
+        script,
+        environment: await read(stores.environment),
+        globals: (await read(stores.globals)) ?? {},
+        collectionVariables: await read(stores.collectionVariables),
+        response,
+      });
+      addToConsole(source, error ? [...logs, errorLine(error)] : logs);
+      if (tests.length) patchTab(tabId, (t) => ({ tests: [...t.tests, ...tests] }));
+      for (const name of Object.keys(stores) as VarStore[]) {
+        const at = stores[name];
+        if (!at || !Object.keys(changes[name] ?? {}).length) continue;
+        // Read again right before writing, so edits saved while the script ran are kept.
+        await envApi.write(...at, applyChanges(await envApi.read(...at), changes[name]));
+        setVarsRevision((n) => n + 1);
+      }
+      return error;
+    } catch (e) {
+      addToConsole(source, [errorLine(errText(e))]);
+      return errText(e);
+    }
+  };
+
+  /** The scripts that apply to a request, in run order: collection, folders, then its own. */
+  const scriptChain = async (path: string | null, own: Scripts) => {
+    const folders = path ? parentFolders(path) : [];
+    const inherited = await Promise.all(
+      folders.map(async (f) => ({ name: f, scripts: await folderScriptsApi.read(f) })),
+    );
+    return [...inherited, { name: "", scripts: own }];
+  };
 
   // ---- Sending -------------------------------------------------------------
 
   const send = async () => {
     if (!active || !draft.url.trim()) return;
     const id = active.id;
-    patchTab(id, { loading: true, error: null });
+    patchTab(id, { loading: true, error: null, scriptError: null, tests: [] });
+    const title = tabTitle(active);
+    const collection = active.path?.split("/")[0];
+    // Pre-request scripts run first, so variables they set are used by this request.
+    let chain: Awaited<ReturnType<typeof scriptChain>>;
+    try {
+      chain = await scriptChain(active.path, draft.scripts);
+    } catch (e) {
+      patchTab(id, { loading: false, response: null, error: errText(e) });
+      return;
+    }
+    for (const { name, scripts } of chain) {
+      const label = name ? `${name} · pre-request` : `${title} · pre-request`;
+      const failed = await execute(id, label, scripts.pre, collection);
+      if (failed) {
+        const where = name ? ` of "${name}"` : "";
+        patchTab(id, { loading: false, response: null, error: `Pre-request script${where} failed, request not sent. ${failed}` });
+        return;
+      }
+    }
     // `d` keeps the {{placeholders}} (it is what gets saved and recorded in history);
     // `sent` is the same request with variables filled in, used only for the network call.
     let d = draft;
@@ -631,17 +763,50 @@ export default function App() {
       const res = await invoke<SendResponse>("send_request", { req });
       patchTab(id, { response: res });
       void record(res);
+      logRequest(title, requestLog(d, res));
+      // Every level's tests run, even after one of them fails.
+      const failures: string[] = [];
+      for (const { name, scripts } of chain) {
+        const label = name ? `${name} · tests` : `${title} · tests`;
+        const failed = await execute(id, label, scripts.test, collection, res);
+        if (failed) failures.push(name ? `${name}: ${failed}` : failed);
+      }
+      if (failures.length) patchTab(id, { scriptError: failures.join("\n") });
     } catch (e) {
       patchTab(id, { response: null, error: String(e) });
       void record(null);
+      logRequest(title, requestLog(d, { error: String(e) }));
     } finally {
       patchTab(id, { loading: false });
     }
   };
 
   // Keyboard shortcuts. The ref keeps the handler pointing at the latest closures.
-  const shortcuts = useRef({ save, send, newTab, closeActive: () => active && closeTab(active.id) });
-  shortcuts.current = { save, send, newTab, closeActive: () => active && closeTab(active.id) };
+  const cycleTab = (dir: 1 | -1) => {
+    if (tabs.length < 2) return;
+    const i = tabs.findIndex((t) => t.id === active?.id);
+    setActiveId(tabs[(i + dir + tabs.length) % tabs.length].id);
+  };
+  const focusUrl = () => {
+    setView("requests");
+    setTimeout(() => document.querySelector<HTMLInputElement>("input.url")?.select(), 0);
+  };
+  const showShortcuts = () => setDialog(<ShortcutsDialog onClose={closeDialog} />);
+  const views = ["requests", "environments", "runner"] as const;
+  const makeShortcuts = () => ({
+    save,
+    send,
+    newTab,
+    closeActive: () => active && closeTab(active.id),
+    nextTab: () => cycleTab(1),
+    prevTab: () => cycleTab(-1),
+    focusUrl,
+    showShortcuts,
+    toggleConsole: () => setConsoleOpen((o) => !o),
+    gotoView: (i: number) => setView(views[i]),
+  });
+  const shortcuts = useRef(makeShortcuts());
+  shortcuts.current = makeShortcuts();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -650,10 +815,16 @@ export default function App() {
         e.preventDefault();
         void fn();
       };
-      if (k === "s") run(shortcuts.current.save);
-      else if (k === "n") run(shortcuts.current.newTab);
-      else if (k === "w") run(shortcuts.current.closeActive);
-      else if (e.key === "Enter") run(shortcuts.current.send);
+      const sc = shortcuts.current;
+      if (k === "s") run(sc.save);
+      else if (k === "n") run(sc.newTab);
+      else if (k === "w") run(sc.closeActive);
+      else if (e.key === "Enter") run(sc.send);
+      else if (k === "l") run(sc.focusUrl);
+      else if (e.key === "Tab") run(e.shiftKey ? sc.prevTab : sc.nextTab);
+      else if (e.key === "/") run(sc.showShortcuts);
+      else if (e.key === "`") run(sc.toggleConsole);
+      else if (e.key >= "1" && e.key <= "3") run(() => sc.gotoView(Number(e.key) - 1));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -664,18 +835,22 @@ export default function App() {
     headers: filled(draft.headers),
     body: draft.body.type === "none" ? 0 : 1,
     auth: draft.auth.type === "none" ? 0 : 1,
+    pre: draft.scripts.pre.trim() ? 1 : 0,
+    tests: draft.scripts.test.trim() ? 1 : 0,
   };
 
   return (
     <div className="shell">
       <TopBar
         theme={theme}
-        onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+        onShortcuts={showShortcuts}
+        onToggleTheme={() => setTheme(THEME_ORDER[(THEME_ORDER.indexOf(theme) + 1) % THEME_ORDER.length])}
         environments={envNames}
         activeEnv={activeEnv}
         onSelectEnv={selectEnv}
         view={view}
         onChangeView={setView}
+        runnerCount={bucket.length}
         onImport={openImport}
       />
       <EnvironmentsView
@@ -683,7 +858,17 @@ export default function App() {
         collections={tree.filter((n) => n.kind === "folder").map((n) => n.name)}
         activeEnv={activeEnv}
         visible={view === "environments"}
+        revision={varsRevision}
         onChanged={() => void refreshEnvs()}
+      />
+      <RunnerView
+        tree={tree}
+        activeEnv={activeEnv}
+        visible={view === "runner"}
+        bucket={bucket}
+        onBucket={setBucket}
+        onScript={({ source, logs, error }) => addToConsole(source, error ? [...logs, errorLine(error)] : logs)}
+        onVarsChanged={() => setVarsRevision((n) => n + 1)}
       />
       <div className="workspace" style={view === "requests" ? undefined : { display: "none" }}>
         <Sidebar
@@ -701,6 +886,8 @@ export default function App() {
           onRename={rename}
           onDelete={remove}
           onExport={exportCollection}
+          onScripts={editScripts}
+          onAddToRunner={(node) => setBucket((items) => [...items, ...bucketItems(node)])}
         />
         <main className="main">
           <div className="req-tabs">
@@ -806,15 +993,31 @@ export default function App() {
                   </>
                 )}
                 {sub === "body" && <BodyEditor key={active.id} vars={editorVars} body={draft.body} onChange={(b) => set("body", b)} />}
-                {(sub === "pre" || sub === "tests") && (
-                  <div className="empty">
-                    <strong>{sub === "pre" ? "Pre-request script" : "Post-response tests"}</strong>
-                    <span>Scripts arrive in milestone M3 (pm.* API, pm.test, pm.expect).</span>
-                  </div>
+                {sub === "pre" && (
+                  <ScriptEditor
+                    key={`pre-${active.id}`}
+                    kind="pre"
+                    value={draft.scripts.pre}
+                    onChange={(pre) => set("scripts", { ...draft.scripts, pre })}
+                  />
+                )}
+                {sub === "tests" && (
+                  <ScriptEditor
+                    key={`test-${active.id}`}
+                    kind="test"
+                    value={draft.scripts.test}
+                    onChange={(test) => set("scripts", { ...draft.scripts, test })}
+                  />
                 )}
               </section>
 
-              <ResponseViewer key={active.id} response={active.response} error={active.error} loading={active.loading} />
+              {active.scriptError && (
+                <div className="script-error" role="alert">
+                  <strong>Post-response script failed.</strong> {active.scriptError}
+                </div>
+              )}
+
+              <ResponseViewer key={active.id} response={active.response} error={active.error} loading={active.loading} tests={active.tests} />
             </>
           ) : (
             <EmptyState
@@ -826,12 +1029,20 @@ export default function App() {
           )}
         </main>
       </div>
-      <footer className="statusbar">
-        <span>Console</span>
-        {storageError && <span className="error-text">{storageError}</span>}
-        <span className="spacer" />
-        <span>Offline · no telemetry</span>
-      </footer>
+      <div>
+        {consoleOpen && (
+          <ConsolePanel entries={consoleLog} onClear={() => setConsoleLog([])} onClose={() => setConsoleOpen(false)} />
+        )}
+        <footer className="statusbar">
+          <button className="console-toggle" aria-expanded={consoleOpen} onClick={() => setConsoleOpen((o) => !o)}>
+            Console
+            {consoleLog.length > 0 && <span className="count">{consoleLog.length}</span>}
+          </button>
+          {storageError && <span className="error-text">{storageError}</span>}
+          <span className="spacer" />
+          <span>Offline · no telemetry</span>
+        </footer>
+      </div>
       {dialog}
     </div>
   );

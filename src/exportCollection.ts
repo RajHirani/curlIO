@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { envApi, varSetToFile } from "./environments";
+import { folderScriptsApi } from "./folderScripts";
 import { api, sanitizeName, type TreeNode } from "./storage";
 
 /** Marker and version of the single-file Curlio collection format. Bump `version` on breaking changes. */
@@ -40,16 +41,23 @@ export async function exportEnvironmentFile(name: string): Promise<string | null
  * {
  *   "format": "curlio-collection", "version": 1, "name": "...",
  *   "variables": [{ "enabled", "name", "value" }],
+ *   "scripts": { "pre", "test" },   (optional, also on folder items)
  *   "items": [
  *     { "type": "folder", "name": "...", "items": [ ... ] },
  *     { "type": "request", "name": "...", "request": <the request file exactly as saved on disk> }
  *   ]
  * }
  */
+/** `{ scripts }` for a folder that has any, else nothing. */
+async function folderScripts(path: string) {
+  const scripts = await folderScriptsApi.read(path);
+  return scripts.pre || scripts.test ? { scripts } : {};
+}
+
 async function convert(nodes: TreeNode[]): Promise<unknown[]> {
   const items: unknown[] = [];
   for (const n of nodes) {
-    if (n.kind === "folder") items.push({ type: "folder", name: n.name, items: await convert(n.children) });
+    if (n.kind === "folder") items.push({ type: "folder", name: n.name, ...(await folderScripts(n.path)), items: await convert(n.children) });
     else items.push({ type: "request", name: n.name, request: await api.readRequest(n.path) });
   }
   return items;
@@ -75,6 +83,7 @@ export async function exportCollectionFile(node: TreeNode): Promise<string | nul
     version: COLLECTION_VERSION,
     name: node.name,
     variables,
+    ...(await folderScripts(node.path)),
     items: await convert(node.children),
   };
   await invoke("write_export_file", { path: target, contents: JSON.stringify(file, null, 2) });

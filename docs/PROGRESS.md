@@ -1,14 +1,22 @@
 # Curlio: Progress
 
-Last updated: 2026-11-18 (M2 saved)
+Last updated: 2026-12-09 (M4 built and tested)
 
 ## START HERE (handoff for next session)
 
-**Current state:** M1 and M2 are done and were test-driven in the running app (see "M1 test results" and "M2 test results"). M2 delivered: global/collection/environment variables with `{{var}}` substitution, the Environments screen and switcher, cURL import/export, Curlio collection export (single JSON file), import of Curlio and Postman v2.1 collections, and Curlio and Postman environment import plus Curlio environment export. All of it is plain JSON with no accounts or network calls except the user's own requests.
+**Current state:** M1 to M4 are built (M4 runner: see the last section). Collection, folder and request scripts run in a QuickJS sandbox with the `curlIO` API (environment, globals, collection variables, response, test, expect), with test results and a Postman-style console. Sidebar row actions are a context menu. Details are in the "M3" sections near the end.
+
+**Git:** branch `feat/m4-runner`, cut from `feat/m3-scripts` (neither pushed nor merged to `master`).
+
+**Release build (2026-12-08):** `npm run tauri build` makes `Curlio_0.1.0_x64` MSI and NSIS installers (about 3-4 MB) in `src-tauri/target/release/bundle/`. In the built app a test script and `console.log` ran with no CSP errors, after adding `font-src 'self' data:` (small fonts are inlined by Vite and were blocked). The installers themselves were not run.
+
+**Next task:** M5, polish (`docs/PLAN.md`).
+
+**Not tried in the app:** a failing folder script, the Export menu item, a failed request and header masking in the console, a real Postman export through the Import dialog, each context menu action.
+
+**Known limits:** the console has no Network section and lists only headers the request sets; scripts run on the UI thread (a runaway script freezes the window for up to 5 s); `pm.variables`, `pm.sendRequest` and other unlisted `pm` members are not supported; the sidebar does not mark folders that have scripts.
 
 **Parked by decision (2026-11-18), not planned for now:** OpenAPI 3 import and Postman-format export (collections and environments). Also deferred: OS keychain secrets (variables are plain text; `CLAUDE.md` still mentions the keychain, so reword it or build it later), OAuth 2.0 authorization-code/implicit grants and token refresh.
-
-**Next task:** M3 (scripts and tests): QuickJS WASM sandbox with the `pm` API, pre-request and post-response scripts at collection/folder/request level, `pm.test` / `pm.expect`, test results tab, console panel. The Pre-request and Tests sub-tabs and the "Console" footer in the UI are placeholders. Imported Postman scripts are currently skipped with a note; M3 can start importing them. Before starting, `git init` is still advisable (the project is not a repo).
 
 **Before building UI, read:**
 - `docs/THEME.md` (colors and typography) and `docs/logo.svg` (app icon). CLAUDE.md now points at them as the source of truth.
@@ -172,3 +180,75 @@ Found, not fixed:
 
 - Font Awesome Free solid icons (CC BY 4.0) via `@fortawesome/free-solid-svg-icons`, drawn by `components/Icon.tsx`; no web font or CDN. Use these for any new icon
 - Checked in the running app: top bar, sidebar, request bar, response toolbar, fold gutter, Environments
+
+## M3 step 1: sandbox core (2026-12-08)
+
+- Decision: the script API is `curlIO`, not `pm`. Older mentions of `pm` above mean `curlIO`. The Postman importer must rewrite `pm.` to `curlIO.` when it starts importing scripts
+- `src/scripting/sandbox.ts` (`runInSandbox`: fresh QuickJS VM per run, no host access, 5 s and 64 MB limits) and `runScript.ts` (loads the WASM engine on first use)
+- API so far: `curlIO.environment.get/has/set/unset`, `curlIO.response.code/status/responseTime/responseSize/headers.get/has/text()/json()`, `console.log/info/warn/error`
+- A run returns `{ changes, logs, error }`; the caller writes `changes` to the active environment (not wired yet)
+- CSP now allows WASM (`script-src 'wasm-unsafe-eval'`, `connect-src 'self'`)
+- Verified: `npm run build` passes; the sandbox was run in Node. Not yet run inside the app (nothing calls it until step 2), so the CSP change is unverified
+- Next: step 2, the Pre-request and Tests tabs (use `CodeEditor`), saving scripts in the request file, running them around Send
+
+
+## M3 step 2: request scripts (2026-12-08)
+
+- Pre-request and Tests tabs are live (`components/ScriptEditor.tsx`). Saved in the request file as `scripts: { pre, test }`, left out when empty
+- `send` in `App.tsx`: pre script runs before variables are loaded; a failure stops the send. Post-response script runs after the response; a failure shows a banner. Neither runs without text; the post script does not run if the request itself fails
+- `environment.set/unset` is written to the active environment (`scripting/applyChanges.ts`); the Environments screen reloads unless it has unsaved edits
+- Verified in the running dev app: both scripts, variable use in the same request, both error cases, save and reopen. Not tested: Environments screen reload, a release build (dev has no CSP, so the WASM allowance is still unverified)
+- Scripts run on the UI thread, so a runaway script freezes the window until the 5 s limit
+- `console.log` output is collected but not shown until the console panel (next: step 3, `curlIO.test` / `curlIO.expect`, results tab, console panel)
+
+## M3 step 3: tests and console (2026-12-08)
+
+- `curlIO.test(name, fn)` (async allowed) and `curlIO.expect` (`scripting/expect.ts`, small Chai-style subset; unknown words throw). `curlIO.response.to.have.status/header`
+- Response pane has a "Test results" tab with a passed/total badge (`components/TestResults.tsx`)
+- Console in the status bar opens a panel (`components/ConsolePanel.tsx`): script logs and errors, in memory only, last 1000 lines
+- Verified: assertions run in Node; results tab and console checked in the dev app. Release build still not tested
+- Next: step 4, collection and folder scripts
+- Console values are expandable trees (`scripting/inspect.ts`, `components/LogValueView.tsx`); functions show as `ƒ name()`, getters are not called, large values are capped (200 entries per level, depth 8)
+- Each send adds a console line (`requestLog.ts`): method, URL, status, time, size, expandable request/response. The request keeps `{{placeholders}}`; literal secrets are left out and credential headers (including `Set-Cookie`) are masked
+- Console laid out like Postman (reference: `postman photos/`): request rows with status | time, header/body sections, raw log, level filter, drag to resize, bodies over 10 KB open in a viewer (`components/RequestLogView.tsx`). No Network section; only headers the request sets are listed
+
+## M3 step 5: scripts in import/export (2026-12-08)
+
+- Postman import keeps request scripts, renaming `pm` to `curlIO` (`importScripts.ts`, parser-based). Unsupported members are listed in the import dialog; collection and folder scripts are listed as skipped
+- Curlio export/import carries request scripts
+- Scripts also have `curlIO.globals` and `curlIO.collectionVariables` (`get/has/set/unset`); collection variables need a request saved in a collection
+
+## M3 step 4: collection and folder scripts (2026-12-08)
+
+- Stored in `<folder>/.scripts.json` (`version`, `pre`, `test`); Rust `folder_scripts_read` / `folder_scripts_write`; `src/folderScripts.ts`
+- Sidebar row actions are a context menu (right-click or the ⋯ button, `components/ContextMenu.tsx`). Scripts are edited from its Scripts item (`components/FolderScriptsDialog.tsx`)
+- Order for pre-request and tests: collection, folders (outer to inner), request. A pre-request failure stops the send. Unsaved requests have no inherited scripts
+- Curlio export/import and Postman import carry them
+
+## M4: Runner (2026-12-09)
+
+- Top bar Runner view (`components/RunnerView.tsx`), also opened from a collection or folder's context menu (Run). Pick a collection or folder, optional data file, delay, stop-on-first-failure, Run / Stop
+- Engine in `src/runner/engine.ts`: runs the saved requests under the target in sidebar order (folders first), once per data row. Same steps as Send: collection/folder/request pre scripts, variables, OAuth, send, tests. Variable changes made by scripts are saved to disk, as in Send. Request tabs are not touched
+- Data file (`runner/dataFile.ts`, Rust `read_data_file`, .csv or .json, max 20 MB): CSV has a header row (quotes, "" escapes, BOM, CRLF handled); JSON is an array of objects. Row values are strings and win over environment, collection and global variables; scripts read them with `curlIO.iterationData.get/has` (read-only)
+- Results: per iteration, per request: PASS/FAIL/ERROR, status, time, tests; click a row for URL, error and tests. A request is FAIL when a test fails, ERROR when it did not complete or a script threw. Script `console.log` goes to the app console
+- Report export: JSON (`curlio-run-report`, version 1) via the save dialog. It keeps URLs with `{{placeholders}}` and no response bodies or headers, so no variable value or secret is exported
+- OAuth tokens are fetched once per run per client and reused
+- Tested in the running app (MCP bridge, local server, CSV with a quoted comma): no data, 3-row data, delay, stop on failure, Stop, test failure, missing variable, collection variable written by a script, report export, folder menu. CSV/JSON parser edge cases run in Node
+- Not tested: JSON data file in the app (same code path as CSV after parsing), OAuth in a run, binary/multipart file bodies in a run, a very large run (results are kept in memory), the report after the placeholder-URL change was not re-exported
+- Known limits: Stop and cancel take effect between requests (a long delay finishes first); scripts run on the UI thread; the runner has no folder-level "skip this request" and no custom order
+
+## M5 step 1: themes and shortcuts (2026-12-09)
+
+- Theme preference is System / Light / Dark (default System, follows the OS live); the top bar button cycles them. Stored in `localStorage` (`curlio-theme`)
+- New shortcuts (Ctrl or Cmd): L focus URL, Tab / Shift+Tab next/previous tab, 1/2/3 switch view, ` toggle console, / shortcuts list (`components/ShortcutsDialog.tsx`, also a keyboard button in the top bar)
+- Checked: `tsc --noEmit` passes. Not yet tried in the running app (Ctrl+Tab may be intercepted by the webview)
+
+## M5 step 2: CI and release pipeline (2026-12-09)
+
+- `.github/workflows/ci.yml`: on PRs and pushes to master, `npm run build` (tsc + vite) and `cargo check --locked`
+- `.github/workflows/release.yml`: tag `vX.Y.Z` (or manual run) builds Windows x64, macOS arm64 and x64, Linux x64. Files: MSI, NSIS setup, `-portable.zip` (Windows exe, macOS .app), DMG, AppImage, deb, rpm. Names carry the version
+- Version comes from `tauri.conf.json`; the job fails if `package.json`, `Cargo.toml` or the tag differ
+- A release is created as a draft. Re-running for the same version uploads with `--clobber`, replacing the files. Manual run only publishes files when "publish" is ticked. To make a release public, click Publish on GitHub after review
+- Builds are unsigned; the release notes explain the SmartScreen / Gatekeeper workaround. Signing and auto-update are later
+- Metadata: publisher "RajHirani" (placeholder, change if needed), descriptions, homepage = repo URL until a GitHub Pages site exists. No license chosen yet
+- Not run yet: workflows have only been YAML-parsed; first run will show any problems (WiX download on Windows, rpm bundling, macOS x64 cross-build)

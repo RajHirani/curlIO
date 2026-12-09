@@ -4,6 +4,7 @@
 //!   <collection>/            top-level directory = a collection
 //!     <folder>/              nested directories = folders
 //!       <request>.json       one JSON file per request
+//!       .scripts.json        scripts of this collection or folder (optional)
 //!
 //! All paths crossing the IPC boundary are relative, `/`-separated and validated
 //! so they can never escape the workspace root.
@@ -155,6 +156,21 @@ pub fn read_import_file(path: String) -> Result<String, String> {
     fs::read_to_string(p).map_err(|e| format!("Cannot read file: {e}"))
 }
 
+/// Reads a runner data file the user picked in the open dialog. Only `.csv` or `.json`, at most 20 MB.
+#[tauri::command]
+pub fn read_data_file(path: String) -> Result<String, String> {
+    let p = Path::new(&path);
+    let ext = p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase());
+    if !matches!(ext.as_deref(), Some("csv") | Some("json")) {
+        return Err("Pick a .csv or .json file".into());
+    }
+    let len = fs::metadata(p).map_err(|e| format!("Cannot read file: {e}"))?.len();
+    if len > 20 * 1024 * 1024 {
+        return Err("File is larger than 20 MB".into());
+    }
+    fs::read_to_string(p).map_err(|e| format!("Cannot read file: {e}"))
+}
+
 /// Writes a request file atomically (temp file + rename). Creates parent folders.
 #[tauri::command]
 pub fn write_request(app: AppHandle, path: String, mut data: Value) -> Result<(), String> {
@@ -174,6 +190,34 @@ pub fn write_request(app: AppHandle, path: String, mut data: Value) -> Result<()
     let tmp = file.with_extension("json.tmp");
     fs::write(&tmp, text).map_err(|e| format!("Cannot save request: {e}"))?;
     fs::rename(&tmp, &file).map_err(|e| format!("Cannot save request: {e}"))
+}
+
+/// Scripts of a collection or folder. A folder without any gives an empty object.
+#[tauri::command]
+pub fn folder_scripts_read(app: AppHandle, path: String) -> Result<Value, String> {
+    let file = resolve(&root(&app)?, &path)?.join(".scripts.json");
+    match fs::read_to_string(&file) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("Invalid scripts file in '{path}': {e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Value::Object(Default::default())),
+        Err(e) => Err(format!("Cannot read scripts of '{path}': {e}")),
+    }
+}
+
+/// Writes `.scripts.json` atomically. The folder must exist.
+#[tauri::command]
+pub fn folder_scripts_write(app: AppHandle, path: String, mut data: Value) -> Result<(), String> {
+    let dir = resolve(&root(&app)?, &path)?;
+    if !dir.is_dir() {
+        return Err("That folder no longer exists".into());
+    }
+    let Some(obj) = data.as_object_mut() else {
+        return Err("Scripts must be a JSON object".into());
+    };
+    obj.insert("version".into(), FORMAT_VERSION.into());
+    let text = serde_json::to_string_pretty(&data).map_err(|e| e.to_string())? + "\n";
+    let tmp = dir.join(".scripts.json.tmp");
+    fs::write(&tmp, text).map_err(|e| format!("Cannot save scripts: {e}"))?;
+    fs::rename(&tmp, dir.join(".scripts.json")).map_err(|e| format!("Cannot save scripts: {e}"))
 }
 
 #[tauri::command]

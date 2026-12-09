@@ -20,6 +20,8 @@ interface Props {
   activeEnv: string;
   /** Hidden (not unmounted) while another view is showing, so unsaved edits survive. */
   visible: boolean;
+  /** Changes when a script has written variables. */
+  revision: number;
   /** Called after anything changed on disk (new, renamed, deleted or saved). */
   onChanged: () => void;
 }
@@ -32,7 +34,7 @@ const SCOPE_HINT: Record<VarScope, string> = {
   environment: "Used while this environment is selected in the top bar. Highest precedence.",
 };
 
-export function EnvironmentsView({ environments, collections, activeEnv, visible, onChanged }: Props) {
+export function EnvironmentsView({ environments, collections, activeEnv, visible, revision, onChanged }: Props) {
   const [target, setTarget] = useState<Target>(
     activeEnv ? { scope: "environment", name: activeEnv } : GLOBALS,
   );
@@ -63,6 +65,19 @@ export function EnvironmentsView({ environments, collections, activeEnv, visible
       live = false;
     };
   }, [target.scope, target.name]);
+
+  // Pick up script changes, but never throw away unsaved edits.
+  useEffect(() => {
+    if (!revision || dirty) return;
+    let live = true;
+    envApi
+      .read(target.scope, target.name)
+      .then((s) => live && setVars(s.variables))
+      .catch((e) => live && setError(errText(e)));
+    return () => {
+      live = false;
+    };
+  }, [revision]);
 
   const choose = (t: Target) => {
     if (t.scope === target.scope && t.name === target.name) return;

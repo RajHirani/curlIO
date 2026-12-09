@@ -6,8 +6,10 @@ import type { EditorView } from "@codemirror/view";
 import { formatJson, isJson } from "../json";
 import type { RawLang, SendResponse } from "../types";
 import { CodeEditor } from "./CodeEditor";
+import { TestResults } from "./TestResults";
+import type { TestResult } from "../scripting/sandbox";
 
-type Tab = "pretty" | "raw" | "headers";
+type Tab = "pretty" | "raw" | "headers" | "tests";
 
 function detectLang(r: SendResponse): RawLang {
   const type = r.headers.find(([k]) => k.toLowerCase() === "content-type")?.[1].toLowerCase() ?? "";
@@ -27,15 +29,19 @@ interface Props {
   response: SendResponse | null;
   error: string | null;
   loading: boolean;
+  /** Results of `curlIO.test` from the last send. */
+  tests: TestResult[];
 }
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "pretty", label: "Body" },
   { id: "raw", label: "Raw" },
   { id: "headers", label: "Headers" },
+  { id: "tests", label: "Test results" },
 ];
 
-export function ResponseViewer({ response, error, loading }: Props) {
+export function ResponseViewer({ response, error, loading, tests }: Props) {
+  const passed = tests.filter((t) => t.passed).length;
   const [tab, setTab] = useState<Tab>("pretty");
   const editor = useRef<EditorView | null>(null);
   const lang = useMemo(() => (response ? detectLang(response) : "text"), [response]);
@@ -43,7 +49,7 @@ export function ResponseViewer({ response, error, loading }: Props) {
     () => (response && lang === "json" ? formatJson(response.body) : (response?.body ?? "")),
     [response, lang],
   );
-  const showCode = !!response && !loading && !error && tab !== "headers";
+  const showCode = !!response && !loading && !error && (tab === "pretty" || tab === "raw");
 
   return (
     <section className="response">
@@ -53,6 +59,11 @@ export function ResponseViewer({ response, error, loading }: Props) {
             <button key={t.id} className={t.id === tab ? "active" : ""} onClick={() => setTab(t.id)}>
               {t.label}
               {t.id === "headers" && response ? <span className="count">{response.headers.length}</span> : null}
+              {t.id === "tests" && tests.length > 0 && (
+                <span className={`count ${passed === tests.length ? "pass" : "fail"}`}>
+                  {passed}/{tests.length}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -80,6 +91,8 @@ export function ResponseViewer({ response, error, loading }: Props) {
       <div className={`response-body${showCode ? " code" : ""}`}>
         {loading ? (
           <div className="empty">Sending…</div>
+        ) : tab === "tests" && (tests.length > 0 || !error) ? (
+          <TestResults tests={tests} />
         ) : error ? (
           <pre className="error-text">{error}</pre>
         ) : !response ? (

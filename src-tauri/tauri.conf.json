@@ -13,11 +13,17 @@
     "windows": [
       { "title": "Curlio", "width": 1200, "height": 800, "minWidth": 800, "minHeight": 500 }
     ],
-    "security": { "dangerousDisableAssetCspModification": ["style-src"], "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" }
+    "security": { "dangerousDisableAssetCspModification": ["style-src"], "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost" }
   },
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "RajHirani",
+    "copyright": "Copyright (c) 2026 RajHirani",
+    "category": "DeveloperTool",
+    "homepage": "https://github.com/RajHirani/curlIO",
+    "shortDescription": "Lightweight offline API client",
+    "longDescription": "Curlio is a lightweight, offline API client for building, sending and testing HTTP requests. It has environments with secrets kept in the OS keychain, pre-request and test scripts, a collection runner with CSV or JSON data files, and Postman, OpenAPI and cURL import. Requests are plain JSON files on disk. No login, no ads, no telemetry.",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
   }
 }
