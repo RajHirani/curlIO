@@ -21,7 +21,7 @@
     "publisher": "RajHirani",
     "copyright": "Copyright (c) 2026 RajHirani",
     "category": "DeveloperTool",
-    "homepage": "https://github.com/RajHirani/curlIO",
+    "homepage": "https://rajhirani.github.io/curlIO/",
     "shortDescription": "Lightweight offline API client",
     "longDescription": "Curlio is a lightweight, offline API client for building, sending and testing HTTP requests. It has environments with secrets kept in the OS keychain, pre-request and test scripts, a collection runner with CSV or JSON data files, and Postman, OpenAPI and cURL import. Requests are plain JSON files on disk. No login, no ads, no telemetry.",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
