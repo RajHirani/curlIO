@@ -28,7 +28,7 @@
 - Results view (per iteration, per request, tests) and report export (JSON)
 
 ## M5: Polish
-- Light/dark themes, keyboard shortcuts, code snippets
+- Light/dark themes, keyboard shortcuts (done). Code snippets dropped: Copy as cURL covers it
 - Installers for Windows, macOS, Linux
 - Optional auto-update with no telemetry
 

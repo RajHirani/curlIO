@@ -236,3 +236,9 @@ Found, not fixed:
 - Tested in the running app (MCP bridge, local server, CSV with a quoted comma): no data, 3-row data, delay, stop on failure, Stop, test failure, missing variable, collection variable written by a script, report export, folder menu. CSV/JSON parser edge cases run in Node
 - Not tested: JSON data file in the app (same code path as CSV after parsing), OAuth in a run, binary/multipart file bodies in a run, a very large run (results are kept in memory), the report after the placeholder-URL change was not re-exported
 - Known limits: Stop and cancel take effect between requests (a long delay finishes first); scripts run on the UI thread; the runner has no folder-level "skip this request" and no custom order
+
+## M5 step 1: themes and shortcuts (2026-12-09)
+
+- Theme preference is System / Light / Dark (default System, follows the OS live); the top bar button cycles them. Stored in `localStorage` (`curlio-theme`)
+- New shortcuts (Ctrl or Cmd): L focus URL, Tab / Shift+Tab next/previous tab, 1/2/3 switch view, ` toggle console, / shortcuts list (`components/ShortcutsDialog.tsx`, also a keyboard button in the top bar)
+- Checked: `tsc --noEmit` passes. Not yet tried in the running app (Ctrl+Tab may be intercepted by the webview)

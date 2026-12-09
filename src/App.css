@@ -485,3 +485,9 @@ kbd { font-family: var(--mono); font-size: 11px; background: var(--surface-varia
 .pick-tag { font-size: 10px; padding: 1px 8px; border-radius: 10px; background: var(--surface-variant); border: 1px solid var(--border); color: var(--text-muted); }
 .pick-empty { padding: 32px 16px; text-align: center; color: var(--text-muted); }
 .pick-search input:focus { border: none; box-shadow: none; outline: none; }
+
+/* Shortcuts dialog */
+.shortcuts { width: 100%; border-collapse: collapse; }
+.shortcuts td { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.shortcuts td:last-child { text-align: right; }
+kbd { font-family: var(--mono); font-size: 11px; background: var(--surface-variant); border: 1px solid var(--border); border-radius: 4px; padding: 2px 6px; }

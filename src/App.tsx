@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { invoke } from "@tauri-apps/api/core";
 import { AuthEditor } from "./components/AuthEditor";
 import { ConfirmDialog, InfoDialog, NameDialog } from "./components/Dialog";
+import { ShortcutsDialog } from "./components/ShortcutsDialog";
+import { THEME_ORDER, type ThemePref } from "./components/TopBar";
 import { importEnvironmentText } from "./importEnvironment";
 import { ImportDialog } from "./components/ImportDialog";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
@@ -123,23 +125,31 @@ export default function App() {
   /** Script output. Kept in memory only, never written to disk. */
   const [consoleLog, setConsoleLog] = useState<ConsoleEntry[]>([]);
   const [consoleOpen, setConsoleOpen] = useState(false);
-  const [theme, setTheme] = useState<"light" | "dark">(() => {
+  const [theme, setTheme] = useState<ThemePref>(() => {
     try {
       const saved = localStorage.getItem("curlio-theme");
-      if (saved === "light" || saved === "dark") return saved;
+      if (saved === "light" || saved === "dark" || saved === "system") return saved;
     } catch {
       /* storage unavailable */
     }
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    return "system";
   });
 
+  // "system" follows the OS setting and reacts when it changes.
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const apply = () => {
+      document.documentElement.dataset.theme = theme === "system" ? (mq.matches ? "dark" : "light") : theme;
+    };
+    apply();
     try {
       localStorage.setItem("curlio-theme", theme);
     } catch {
       /* storage unavailable */
     }
+    if (theme !== "system") return;
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
   }, [theme]);
 
   // `active` is null when every tab has been closed (the empty state is shown then).
@@ -772,8 +782,31 @@ export default function App() {
   };
 
   // Keyboard shortcuts. The ref keeps the handler pointing at the latest closures.
-  const shortcuts = useRef({ save, send, newTab, closeActive: () => active && closeTab(active.id) });
-  shortcuts.current = { save, send, newTab, closeActive: () => active && closeTab(active.id) };
+  const cycleTab = (dir: 1 | -1) => {
+    if (tabs.length < 2) return;
+    const i = tabs.findIndex((t) => t.id === active?.id);
+    setActiveId(tabs[(i + dir + tabs.length) % tabs.length].id);
+  };
+  const focusUrl = () => {
+    setView("requests");
+    setTimeout(() => document.querySelector<HTMLInputElement>("input.url")?.select(), 0);
+  };
+  const showShortcuts = () => setDialog(<ShortcutsDialog onClose={closeDialog} />);
+  const views = ["requests", "environments", "runner"] as const;
+  const makeShortcuts = () => ({
+    save,
+    send,
+    newTab,
+    closeActive: () => active && closeTab(active.id),
+    nextTab: () => cycleTab(1),
+    prevTab: () => cycleTab(-1),
+    focusUrl,
+    showShortcuts,
+    toggleConsole: () => setConsoleOpen((o) => !o),
+    gotoView: (i: number) => setView(views[i]),
+  });
+  const shortcuts = useRef(makeShortcuts());
+  shortcuts.current = makeShortcuts();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -782,10 +815,16 @@ export default function App() {
         e.preventDefault();
         void fn();
       };
-      if (k === "s") run(shortcuts.current.save);
-      else if (k === "n") run(shortcuts.current.newTab);
-      else if (k === "w") run(shortcuts.current.closeActive);
-      else if (e.key === "Enter") run(shortcuts.current.send);
+      const sc = shortcuts.current;
+      if (k === "s") run(sc.save);
+      else if (k === "n") run(sc.newTab);
+      else if (k === "w") run(sc.closeActive);
+      else if (e.key === "Enter") run(sc.send);
+      else if (k === "l") run(sc.focusUrl);
+      else if (e.key === "Tab") run(e.shiftKey ? sc.prevTab : sc.nextTab);
+      else if (e.key === "/") run(sc.showShortcuts);
+      else if (e.key === "`") run(sc.toggleConsole);
+      else if (e.key >= "1" && e.key <= "3") run(() => sc.gotoView(Number(e.key) - 1));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -804,7 +843,8 @@ export default function App() {
     <div className="shell">
       <TopBar
         theme={theme}
-        onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
+        onShortcuts={showShortcuts}
+        onToggleTheme={() => setTheme(THEME_ORDER[(THEME_ORDER.indexOf(theme) + 1) % THEME_ORDER.length])}
         environments={envNames}
         activeEnv={activeEnv}
         onSelectEnv={selectEnv}
