@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
     "tauri:test": "tauri dev --features mcp-bridge --config src-tauri/tauri.mcp.conf.json"
   },
   "dependencies": {
