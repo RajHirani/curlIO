@@ -258,3 +258,5 @@ Found, not fixed:
 - `site/`: static page (no build step, fonts bundled, light/dark by OS): intro, features, download, first-launch notes for unsigned builds. `main.js` reads the latest GitHub release and lists installers per OS (highlights the visitor's OS); falls back to the releases page link. Draft releases are not visible to it, so it works once a release is published
 - `.github/workflows/pages.yml` deploys `site/` to GitHub Pages on pushes to master that touch `site/`. One-time setup: repo Settings > Pages > Source = "GitHub Actions". URL will be https://rajhirani.github.io/curlIO/ (app homepage metadata now points there)
 - Not done: screenshots, not previewed in a browser, Pages not enabled yet
+
+- Release workflow: manual runs have Windows / macOS / Linux check boxes (all on by default); only the ticked platforms build, at least one is required. Tag pushes always build all. Publishing a partial build replaces only the files it built. The platform-selection script was tested locally; the workflow has not run on GitHub
